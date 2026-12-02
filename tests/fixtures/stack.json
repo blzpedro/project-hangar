@@ -1,0 +1,58 @@
+{
+  "$comment": "A sample stack (micro-frontends around a shell). Services start by phase: every service of a phase starts together, and the next phase waits until they answer on `ready`. `dir` defaults to `id`; `{port}` in `command` is replaced by `port`; `optional` services are skipped when their folder is missing; `npmCiIfMissing` runs `npm ci` first when node_modules is absent.",
+  "readyTimeoutSec": 180,
+  "services": [
+    {
+      "id": "catalog-ui",
+      "port": 4202,
+      "phase": 1,
+      "ready": "/remoteEntry.js",
+      "command": "npm run dev"
+    },
+    {
+      "id": "admin-ui",
+      "port": 4203,
+      "phase": 1,
+      "ready": "/remoteEntry.js",
+      "command": "npm run dev"
+    },
+    {
+      "id": "vendor-ui",
+      "port": 4204,
+      "phase": 1,
+      "ready": "/remoteEntry.js",
+      "command": "npm run dev"
+    },
+    {
+      "id": "Storefront-UI",
+      "port": 4206,
+      "phase": 1,
+      "ready": "/remoteEntry.js",
+      "command": "npm run start -- --port {port} --public-host http://localhost:{port}"
+    },
+    {
+      "id": "reports-ui",
+      "port": 4208,
+      "phase": 1,
+      "ready": "/",
+      "optional": true,
+      "npmCiIfMissing": true,
+      "command": "npm run ng -- serve --configuration=webcomponent-root-test --port {port} --host 0.0.0.0 --public-host http://localhost:{port} --disable-host-check"
+    },
+    {
+      "id": "StorefrontV2-UI",
+      "port": 4207,
+      "phase": 2,
+      "ready": "/remoteEntry.js",
+      "npmCiIfMissing": true,
+      "command": "npm run start -- --port {port} --public-host http://localhost:{port}"
+    },
+    {
+      "id": "portal-shell-ui",
+      "port": 4200,
+      "phase": 3,
+      "ready": "/",
+      "command": "npm start"
+    }
+  ]
+}

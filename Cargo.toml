@@ -1,0 +1,17 @@
+[package]
+name = "devpanel"
+version = "0.1.0"
+edition = "2021"
+description = "Project Hangar: one window to run, watch and switch environments of local dev stacks"
+
+[dependencies]
+block2 = "0.6"
+libc = "0.2.191"
+muda = "0.17"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-user-notifications = "0.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tao = "0.34"
+wry = "0.53"
