@@ -4,6 +4,8 @@ A native macOS app that runs the local dev servers of all your projects from one
 
 Park a project in the hangar and you can start or stop each service (or the whole stack, in order), follow build output with errors highlighted, switch the environment it points at, and keep an eye on git: branch, ahead/behind, diffs, fetch and pull.
 
+![Project Hangar running a two-service stack, with projects grouped by client](docs/screenshot.jpg)
+
 Built with Rust ([tao](https://github.com/tauri-apps/tao) + [wry](https://github.com/tauri-apps/wry)). The UI is a single HTML page served to the system WebView through a custom URL scheme, so the app opens no TCP port of its own.
 
 ## Features

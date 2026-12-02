@@ -1298,7 +1298,9 @@ impl Panel {
     }
 
     fn env_label(&self, id: &str) -> String {
-        if self.spec.env.has(id) { self.spec.env.label(id) } else { "Custom".into() }
+        // No environments at all: nothing to show (the sidebar then shows just the count).
+        if self.spec.env.options.is_empty() { String::new() }
+        else if self.spec.env.has(id) { self.spec.env.label(id) } else { "Custom".into() }
     }
 
     /// One line for the sidebar: name, env, how many services answer, trouble.
