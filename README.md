@@ -128,6 +128,8 @@ Settings changes apply right away. A running service whose settings changed is t
 ```jsonc
 "settings": {
   "theme": "system",        // dark | light | system
+  "accent": "blue",         // blue | indigo | violet | rose | orange | graphite | custom
+  "accentColor": "",        // for "custom": "#rrggbb"
   "sort": "port",           // service order: port | name
   "editor": "auto",         // ⌘-click target: auto | cursor | code | zed | webstorm | idea | finder | custom
   "editorCommand": "",      // for "custom": a shell command using {file}, {line}, {col}

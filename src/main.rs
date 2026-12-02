@@ -2641,6 +2641,10 @@ mod tests {
         assert_eq!(crate::model::Workspace::settings(&ws).theme, "system", "a refused save changes nothing");
         // Missing fields take their defaults.
         assert_eq!(super::save_settings(&ws, br#"{"sort":"name"}"#).unwrap().fetch_every_min, 10);
+        assert_eq!(super::save_settings(&ws, br#"{"accent":"violet"}"#).unwrap().accent, "violet");
+        assert!(super::save_settings(&ws, br#"{"accent":"green"}"#).unwrap_err().contains("accent"));
+        assert!(super::save_settings(&ws, br#"{"accent":"custom","accentColor":"blue"}"#).unwrap_err().contains("colour"));
+        assert_eq!(super::save_settings(&ws, br##"{"accent":"custom","accentColor":"#e5701f"}"##).unwrap().accent_color, "#e5701f");
         super::set_settings(Default::default());
         std::fs::remove_dir_all(&ws).ok();
     }

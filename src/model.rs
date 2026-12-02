@@ -42,7 +42,15 @@ pub struct AppSettings {
     pub fetch_every_min: u32,
     /// Master switch for macOS notifications (each project chooses which ones).
     pub notifications: bool,
+    /// Accent the UI is painted in (gradients, buttons, "running"): one of
+    /// ACCENTS, or "custom" with `accent_color`.
+    pub accent: String,
+    /// For "custom": "#rrggbb".
+    pub accent_color: String,
 }
+
+/// Accent presets (the UI holds their colours).
+pub const ACCENTS: &[&str] = &["blue", "indigo", "violet", "rose", "orange", "graphite", "custom"];
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -53,6 +61,8 @@ impl Default for AppSettings {
             editor_command: String::new(),
             fetch_every_min: 10,
             notifications: true,
+            accent: "blue".into(),
+            accent_color: String::new(),
         }
     }
 }
@@ -68,6 +78,11 @@ impl AppSettings {
             return Err("the custom editor command needs {file}".into());
         }
         if self.fetch_every_min > 24 * 60 { return Err("fetch at most once a day".into()); }
+        if !ACCENTS.contains(&self.accent.as_str()) { return Err(format!("unknown accent {}", self.accent)); }
+        let hex = |c: &str| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit());
+        if self.accent == "custom" && !hex(&self.accent_color) {
+            return Err("the custom accent needs a colour like #2f6bff".into());
+        }
         Ok(())
     }
 }
