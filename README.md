@@ -184,4 +184,6 @@ cargo build --release    # just the binary, target/release/devpanel
 
 Run the binary with `HANGAR_DEBUG=1` to log API requests and title-bar measurements to stderr.
 
-The bundled font is [Familjen Grotesk](https://fonts.google.com/specimen/Familjen+Grotesk) (SIL Open Font License).
+## License
+
+[MIT](LICENSE). The bundled font is [Familjen Grotesk](https://fonts.google.com/specimen/Familjen+Grotesk) (SIL Open Font License).
