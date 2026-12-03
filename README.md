@@ -23,6 +23,10 @@ Built with Rust ([tao](https://github.com/tauri-apps/tao) + [wry](https://github
 - macOS (Apple Silicon or Intel), or Windows 10/11 with the WebView2 runtime (experimental)
 - Rust toolchain ([rustup](https://rustup.rs))
 
+## Install
+
+Download the installer for macOS (`.dmg`) or Windows (`-setup.exe`) from the [latest release](https://github.com/blzpedro/project-hangar/releases/latest). The builds are unsigned; the release notes say how to open them the first time.
+
 ## Build and run
 
 ```bash

@@ -15,8 +15,11 @@ OPEN_AFTER=0
 export PATH="$HOME/.cargo/bin:$PATH"
 command -v cargo >/dev/null || { echo "cargo not found (install rustup)" >&2; exit 1; }
 
-echo "→ cargo build --release"
-cargo build --release --manifest-path "$PANEL_DIR/Cargo.toml"
+# HANGAR_BIN: bundle a binary built elsewhere (packaging/mac.sh) instead.
+if [[ -z "${HANGAR_BIN:-}" ]]; then
+  echo "→ cargo build --release"
+  cargo build --release --manifest-path "$PANEL_DIR/Cargo.toml"
+fi
 
 VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$PANEL_DIR/Cargo.toml" | head -1)"
 BUILD="$(date +%Y%m%d%H%M)"
@@ -30,7 +33,7 @@ cp "$PANEL_DIR/assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 # Replace the binary atomically (new inode): a running app keeps its old copy
 # instead of crashing because its executable changed under it.
 TMP_BIN="$APP/Contents/MacOS/.$BIN_NAME.new"
-cp "$PANEL_DIR/target/release/$CARGO_BIN" "$TMP_BIN"
+cp "${HANGAR_BIN:-$PANEL_DIR/target/release/$CARGO_BIN}" "$TMP_BIN"
 mv -f "$TMP_BIN" "$APP/Contents/MacOS/$BIN_NAME"
 
 # Ad-hoc signature so macOS treats it as one consistent bundle.
