@@ -1,15 +1,25 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod detect;
 mod model;
+#[cfg(target_os = "macos")]
 mod notify;
+#[cfg(windows)]
+#[path = "notify_windows.rs"]
+mod notify;
+mod platform;
 mod proc;
+#[cfg(target_os = "macos")]
 mod quit_hook;
+#[cfg(target_os = "macos")]
 mod titlebar;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+#[cfg(target_os = "macos")]
+use std::process::Command;
+use std::process::Stdio;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -144,13 +154,7 @@ fn build_ms(line: &str) -> Option<u64> {
 const NOTES_SHOWN: usize = 3;
 
 fn clock() -> String {
-    // SAFETY: localtime_r only fills the tm we pass.
-    unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&now, &mut tm);
-        format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
-    }
+    platform::clock()
 }
 
 /// What an open log pane already has (see /api/state?logs=).
@@ -307,10 +311,13 @@ const FIRST_FETCH_AFTER: Duration = Duration::from_secs(5);
 /// Messages from the request threads to the main (UI) thread.
 enum UserEvent {
     Quit,
+    #[cfg(target_os = "macos")]
     Menu(muda::MenuId),
     /// macOS asked to quit (Dock → Quit, logout) while servers run: confirm first.
+    #[cfg(target_os = "macos")]
     AskQuit,
     /// Re-measure the traffic lights and tell the page where their centre is.
+    #[cfg(target_os = "macos")]
     MeasureTitlebar,
 }
 
@@ -416,19 +423,28 @@ fn main() {
     let event_loop = tao::event_loop::EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
-    use tao::platform::macos::WindowBuilderExtMacOS;
-    let window = tao::window::WindowBuilder::new()
-        .with_title("")
+    let builder = tao::window::WindowBuilder::new()
         .with_theme(Some(tao::window::Theme::Dark))
-        .with_title_hidden(true)
-        .with_titlebar_transparent(true)
-        .with_fullsize_content_view(true)
-        // tao applies this only when its own view draws, which the webview covers,
-        // so AppKit keeps the lights where it likes: the page aligns its toolbar to
-        // the measured centre instead (titlebar.rs, --tl-center).
-        .with_traffic_light_inset(tao::dpi::LogicalPosition::new(14.0, 18.0))
         .with_inner_size(tao::dpi::LogicalSize::new(1080.0, 780.0))
-        .with_min_inner_size(tao::dpi::LogicalSize::new(720.0, 520.0))
+        .with_min_inner_size(tao::dpi::LogicalSize::new(720.0, 520.0));
+    // macOS: the page draws under a transparent title bar. Windows keeps the
+    // system title bar and its buttons.
+    #[cfg(target_os = "macos")]
+    let builder = {
+        use tao::platform::macos::WindowBuilderExtMacOS;
+        builder
+            .with_title("")
+            .with_title_hidden(true)
+            .with_titlebar_transparent(true)
+            .with_fullsize_content_view(true)
+            // tao applies this only when its own view draws, which the webview
+            // covers, so the page aligns its toolbar to the measured centre
+            // instead (titlebar.rs, --tl-center).
+            .with_traffic_light_inset(tao::dpi::LogicalPosition::new(14.0, 18.0))
+    };
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.with_title(APP_NAME);
+    let window = builder
         .build(&event_loop)
         .expect("window");
     let serve = app.clone();
@@ -443,7 +459,7 @@ fn main() {
         // Links to the dev servers (http://localhost:42xx) open in the default browser;
         // the panel itself never navigates away from its own page.
         .with_navigation_handler(|url| {
-            if url.starts_with(HOME_URL) { return true; }
+            if is_home(&url) { return true; }
             open_external(&url);
             false
         })
@@ -452,42 +468,44 @@ fn main() {
             wry::NewWindowResponse::Deny
         })
         // The page's title bar areas: window drag / double-click (see titlebar.rs).
-        .with_ipc_handler(|req| match req.body().as_str() {
-            "drag" => titlebar::drag_from_current_event(),
-            "titledbl" => titlebar::title_double_click(),
-            _ => {}
-        })
+        .with_ipc_handler(|req| on_page_message(req.body()))
+        .with_initialization_script(if cfg!(windows) { "window.HANGAR_OS = 'windows';" } else { "window.HANGAR_OS = 'mac';" })
         .with_url(HOME_URL)
         .build(&window)
         .expect("webview");
 
-    // Dock → Quit / logout: same confirmation as closing the window.
-    let hook_app = app.clone();
-    let hook_proxy = event_loop.create_proxy();
     notify::setup();
-    if let Err(e) = quit_hook::install(move || {
-        let panels = hook_app.list();
-        if panels.iter().any(|p| p.lock().unwrap().shut) || all_live(&panels).is_empty() { return true; }
-        let _ = hook_proxy.send_event(UserEvent::AskQuit);
-        false
-    }) {
-        eprintln!("quit confirmation from the Dock unavailable: {e}");
-    }
 
-    // AppKit settles the title bar after the first layout: measure a few times.
-    let measure_proxy = event_loop.create_proxy();
-    thread::spawn(move || {
-        for ms in [150, 600, 1500, 4000] {
-            thread::sleep(Duration::from_millis(ms));
-            let _ = measure_proxy.send_event(UserEvent::MeasureTitlebar);
+    #[cfg(target_os = "macos")]
+    let (menu, quit_id) = {
+        // Dock → Quit / logout: same confirmation as closing the window.
+        let hook_app = app.clone();
+        let hook_proxy = event_loop.create_proxy();
+        if let Err(e) = quit_hook::install(move || {
+            let panels = hook_app.list();
+            if panels.iter().any(|p| p.lock().unwrap().shut) || all_live(&panels).is_empty() { return true; }
+            let _ = hook_proxy.send_event(UserEvent::AskQuit);
+            false
+        }) {
+            eprintln!("quit confirmation from the Dock unavailable: {e}");
         }
-    });
 
-    let (menu, quit_id) = build_menu();
-    let menu_proxy = event_loop.create_proxy();
-    muda::MenuEvent::set_event_handler(Some(move |e: muda::MenuEvent| {
-        let _ = menu_proxy.send_event(UserEvent::Menu(e.id));
-    }));
+        // AppKit settles the title bar after the first layout: measure a few times.
+        let measure_proxy = event_loop.create_proxy();
+        thread::spawn(move || {
+            for ms in [150, 600, 1500, 4000] {
+                thread::sleep(Duration::from_millis(ms));
+                let _ = measure_proxy.send_event(UserEvent::MeasureTitlebar);
+            }
+        });
+
+        let (menu, quit_id) = build_menu();
+        let menu_proxy = event_loop.create_proxy();
+        muda::MenuEvent::set_event_handler(Some(move |e: muda::MenuEvent| {
+            let _ = menu_proxy.send_event(UserEvent::Menu(e.id));
+        }));
+        (menu, quit_id)
+    };
 
     let webview = std::rc::Rc::new(webview);
     let quit_view = webview.clone();
@@ -511,28 +529,23 @@ fn main() {
 
     let on_exit = app.clone();
     event_loop.run(move |event, _, control_flow| {
-        use tao::event::{Event as TaoEvent, StartCause, WindowEvent};
+        #[cfg(target_os = "macos")]
+        use tao::event::StartCause;
+        use tao::event::{Event as TaoEvent, WindowEvent};
         use tao::event_loop::ControlFlow;
         *control_flow = ControlFlow::Wait;
         match event {
             // The menu bar can only be installed once NSApp exists.
+            #[cfg(target_os = "macos")]
             TaoEvent::NewEvents(StartCause::Init) => menu.init_for_nsapp(),
+            #[cfg(target_os = "macos")]
             TaoEvent::UserEvent(UserEvent::MeasureTitlebar)
-            | TaoEvent::WindowEvent { event: WindowEvent::Resized(_), .. } => {
-                use tao::platform::macos::WindowExtMacOS;
-                // SAFETY: our own live window, on the main thread.
-                let centre = unsafe { titlebar::traffic_light_center(window.ns_window()) };
-                if std::env::var_os("HANGAR_DEBUG").is_some() { eprintln!("traffic lights centre: {centre:?}"); }
-                // Hidden buttons (full screen): fall back to the CSS default.
-                let js = match centre {
-                    Some(c) => format!("document.documentElement.style.setProperty('--tl-center','{c:.1}px')"),
-                    None => "document.documentElement.style.removeProperty('--tl-center')".to_string(),
-                };
-                let _ = webview.evaluate_script(&js);
-            }
+            | TaoEvent::WindowEvent { event: WindowEvent::Resized(_), .. } => measure_titlebar(&window, &webview),
             TaoEvent::WindowEvent { event: WindowEvent::CloseRequested, .. } => request_quit(control_flow),
             TaoEvent::WindowEvent { event: WindowEvent::Focused(f), .. } => focused.store(f, Ordering::Relaxed),
+            #[cfg(target_os = "macos")]
             TaoEvent::UserEvent(UserEvent::Menu(id)) if id == quit_id => request_quit(control_flow),
+            #[cfg(target_os = "macos")]
             TaoEvent::UserEvent(UserEvent::AskQuit) => request_quit(control_flow),
             TaoEvent::UserEvent(UserEvent::Quit) => *control_flow = ControlFlow::Exit,
             // Last chance (a quit the hook allowed, or a crash-free exit): never
@@ -543,6 +556,36 @@ fn main() {
             _ => {}
         }
     });
+}
+
+/// The page's own address: WebView2 serves custom schemes as http://<scheme>.localhost.
+fn is_home(url: &str) -> bool {
+    url.starts_with(HOME_URL) || (cfg!(windows) && url.starts_with("http://devpanel.localhost/"))
+}
+
+/// The page's title bar areas ask for window drag / double-click (macOS only).
+fn on_page_message(_message: &str) {
+    #[cfg(target_os = "macos")]
+    match _message {
+        "drag" => titlebar::drag_from_current_event(),
+        "titledbl" => titlebar::title_double_click(),
+        _ => {}
+    }
+}
+
+/// Tells the page where the traffic lights are.
+#[cfg(target_os = "macos")]
+fn measure_titlebar(window: &tao::window::Window, webview: &wry::WebView) {
+    use tao::platform::macos::WindowExtMacOS;
+    // SAFETY: our own live window, on the main thread.
+    let centre = unsafe { titlebar::traffic_light_center(window.ns_window()) };
+    if std::env::var_os("HANGAR_DEBUG").is_some() { eprintln!("traffic lights centre: {centre:?}"); }
+    // Hidden buttons (full screen): fall back to the CSS default.
+    let js = match centre {
+        Some(c) => format!("document.documentElement.style.setProperty('--tl-center','{c:.1}px')"),
+        None => "document.documentElement.style.removeProperty('--tl-center')".to_string(),
+    };
+    let _ = webview.evaluate_script(&js);
 }
 
 /// Background work of one project: drain events, refresh git, auto-fetch, and
@@ -600,6 +643,7 @@ fn all_live(panels: &[Arc<Mutex<Panel>>]) -> Vec<String> {
     }).collect()
 }
 
+#[cfg(target_os = "macos")]
 /// macOS menu bar. Without it there is no ⌘Q, and ⌘C / ⌘A don't work in the
 /// webview either (macOS routes those shortcuts through the Edit menu).
 /// Quit is our own item, not the predefined one: that would call NSApp
@@ -759,23 +803,14 @@ fn workspace_route(method: &str, route: &str, query: &str, body: &[u8], app: &Ap
     let reply = |v: serde_json::Value| respond(200, "application/json", v.to_string().into_bytes());
     let fail = |e: String| reply(serde_json::json!({ "ok": false, "error": e }));
     match (method, route) {
-        // Native folder picker (AppleScript), modal over the app.
-        ("POST", "/api/workspace/pick-folder") => {
-            let out = Command::new("osascript")
-                .args(["-e", "POSIX path of (choose folder with prompt \"Choose a project folder\")"])
-                .output();
-            match out {
-                Ok(o) if o.status.success() => {
-                    let path = String::from_utf8_lossy(&o.stdout).trim().trim_end_matches('/').to_string();
-                    reply(serde_json::json!({ "ok": true, "path": path }))
-                }
-                _ => reply(serde_json::json!({ "ok": false, "cancelled": true })),
-            }
-        }
+        ("POST", "/api/workspace/pick-folder") => match platform::pick_folder() {
+            Some(path) => reply(serde_json::json!({ "ok": true, "path": path })),
+            None => reply(serde_json::json!({ "ok": false, "cancelled": true })),
+        },
         ("GET", "/api/workspace/detect") => {
             let path = q(query, "path");
             let path = if let Some(rest) = path.strip_prefix("~/") {
-                std::env::var_os("HOME").map(|h| PathBuf::from(h).join(rest)).unwrap_or_else(|| PathBuf::from(&path))
+                platform::home().map(|h| h.join(rest)).unwrap_or_else(|| PathBuf::from(&path))
             } else { PathBuf::from(&path) };
             match detect::detect(&path, &app.workspace) {
                 Ok(d) => {
@@ -832,7 +867,7 @@ fn workspace_route(method: &str, route: &str, query: &str, body: &[u8], app: &Ap
         },
         // Show the workspace file in Finder, or open it in the editor.
         ("POST", "/api/workspace/reveal") => {
-            let _ = Command::new("open").arg("-R").arg(app.workspace.join(WORKSPACE_FILE)).status();
+            platform::reveal(&app.workspace.join(WORKSPACE_FILE));
             reply(serde_json::json!({ "ok": true }))
         }
         ("POST", "/api/workspace/edit-file") => {
@@ -875,30 +910,9 @@ fn add_project(app: &App, value: serde_json::Value) -> Result<String, String> {
 
 /// Opens a file (at a line) in the editor chosen in the app settings.
 fn open_in_editor(path: &Path, line: u32, col: u32) {
-    let q = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
-    let file = path.display().to_string();
-    let at = if line > 0 { format!("{file}:{line}:{col}") } else { file.clone() };
-    let (file_q, at_q) = (q(&file), q(&at));
-    let line_s = line.max(1).to_string();
     let cfg = settings();
-    let cmd = match cfg.editor.as_str() {
-        "cursor" => format!("exec cursor -g {at_q}"),
-        "code" => format!("exec code -g {at_q}"),
-        "zed" => format!("exec zed {at_q}"),
-        "webstorm" => format!("exec webstorm --line {line_s} {file_q} 2>/dev/null || exec open -a WebStorm {file_q}"),
-        "idea" => format!("exec idea --line {line_s} {file_q} 2>/dev/null || exec open -a 'IntelliJ IDEA' {file_q}"),
-        "finder" => format!("exec open {file_q}"),
-        "custom" => cfg.editor_command
-            .replace("{file}", &file_q)
-            .replace("{line}", &line_s)
-            .replace("{col}", &col.to_string()),
-        _ => format!(
-            "if command -v cursor >/dev/null 2>&1; then exec cursor -g {at_q}; fi; \
-             if command -v code >/dev/null 2>&1; then exec code -g {at_q}; fi; \
-             exec open {file_q}"
-        ),
-    };
-    thread::spawn(move || { let _ = Command::new("zsh").args(["-lc", &cmd]).status(); });
+    let cmd = platform::editor_script(&cfg.editor, &cfg.editor_command, &path.display().to_string(), line, col);
+    thread::spawn(move || { let _ = proc::shell(&cmd).status(); });
 }
 
 /// Writes the app settings into the workspace file and applies them.
@@ -1101,10 +1115,7 @@ fn respond(status: u16, ctype: &str, body: impl Into<Cow<'static, [u8]>>) -> Rep
 /// Exclusive lock (flock) on a per-stack file; fails if another panel holds it.
 /// Fixed location: TMPDIR differs between Finder and terminal launches.
 fn single_instance_lock(root: &Path) -> Result<std::fs::File, ()> {
-    let dir = std::env::var_os("HOME")
-        .map(|h| PathBuf::from(h).join("Library/Caches"))
-        .filter(|d| d.is_dir())
-        .unwrap_or_else(std::env::temp_dir);
+    let dir = platform::cache_dir();
     let path = dir.join(format!(
         "devpanel-{:x}.lock",
         root.display().to_string().bytes().fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))
@@ -1119,7 +1130,7 @@ fn single_instance_lock(root: &Path) -> Result<std::fs::File, ()> {
 /// Opens an http(s) URL in the user's default browser.
 fn open_external(url: &str) {
     if url.starts_with("http://") || url.starts_with("https://") {
-        let _ = Command::new("open").arg(url).status();
+        platform::open_url(url);
     }
 }
 
@@ -1538,17 +1549,20 @@ impl Panel {
         let body = body.chars().take(200).collect::<String>();
         // From the app itself (its icon and name); osascript outside a bundle.
         if notify::send(&title, &project, &body) { return; }
-        let title = format!("{project} · {title}");
-        thread::spawn(move || {
-            let _ = Command::new("osascript")
-                .args([
-                    "-e", "on run argv",
-                    "-e", "display notification (item 2 of argv) with title \"Project Hangar\" subtitle (item 1 of argv)",
-                    "-e", "end run",
-                    &title, &body,
-                ])
-                .status();
-        });
+        #[cfg(target_os = "macos")]
+        {
+            let title = format!("{project} · {title}");
+            thread::spawn(move || {
+                let _ = Command::new("osascript")
+                    .args([
+                        "-e", "on run argv",
+                        "-e", "display notification (item 2 of argv) with title \"Project Hangar\" subtitle (item 1 of argv)",
+                        "-e", "end run",
+                        &title, &body,
+                    ])
+                    .status();
+            });
+        }
     }
 
     fn note(&mut self, line: impl Into<String>) {
@@ -1925,7 +1939,7 @@ impl Panel {
         let root = self.root.clone();
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let out = Command::new("git")
+            let out = proc::command("git")
                 .args(["-C", &root.join(&dir).to_string_lossy(), "pull", "--ff-only"])
                 .output();
             match out {
@@ -1965,7 +1979,7 @@ fn prepare_pinned(repo: &Path, checkout: &Path, git_ref: &str, tx: &Sender<Event
         let _ = tx.send(Event::Note(format!("{id}: fetch failed ({e}), using the last fetched {git_ref}")));
     }
     let git = |dir: &Path, args: &[&str]| -> Result<String, String> {
-        let out = Command::new("git").arg("-C").arg(dir).args(args).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+        let out = proc::command("git").arg("-C").arg(dir).args(args).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
         if out.status.success() { Ok(String::from_utf8_lossy(&out.stdout).trim().to_string()) }
         else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
     };
@@ -2044,7 +2058,7 @@ fn find_workspace() -> Option<PathBuf> {
 /// No workspace anywhere (a fresh install): start an empty one in Application
 /// Support, filled from the import sheet.
 fn default_workspace() -> Option<PathBuf> {
-    let dir = PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support/Project Hangar");
+    let dir = platform::data_dir()?;
     std::fs::create_dir_all(&dir).ok()?;
     let file = dir.join(WORKSPACE_FILE);
     if !file.exists() { std::fs::write(&file, "{\n  \"projects\": []\n}\n").ok()?; }
@@ -2161,8 +2175,8 @@ fn apply_env(env: &EnvConfig, root: &Path, env_id: &str, skip: &[String], tx: &S
         return write_dotenv(&root.join(&d.file), values);
     }
     let Some(script) = &env.script else { return Ok(()) };
-    let mut cmd = Command::new("bash");
-    cmd.arg(root.join(script)).arg(env_id).current_dir(root);
+    let mut cmd = platform::script_command(&root.join(script));
+    cmd.arg(env_id).current_dir(root);
     // "Not in Start stack" services, for scripts that point consumers elsewhere.
     if let Some(var) = &env.skip_env_var { cmd.env(var, skip.join(",")); }
     let out = cmd.output().map_err(|e| e.to_string())?;
@@ -2192,8 +2206,8 @@ fn ensure_and_spawn(l: &Launch, spec: &ServiceSpec, tx: &Sender<Event>, running:
     let cwd = service_cwd(&l.root, &l.workspace, &l.project, spec);
     if spec.npm_ci_if_missing && !cwd.join("node_modules").is_dir() {
         let _ = tx.send(Event::Note(format!("npm ci in {}", spec.dir)));
-        let ci = Command::new("zsh")
-            .args(["-lc", &format!("cd {} && npm ci --ignore-scripts --no-audit --no-fund", sh_quote(&cwd))])
+        let ci = proc::shell("npm ci --ignore-scripts --no-audit --no-fund")
+            .current_dir(&cwd)
             .output()
             .map_err(|e| e.to_string())?;
         if !ci.status.success() {
@@ -2208,16 +2222,14 @@ fn ensure_and_spawn(l: &Launch, spec: &ServiceSpec, tx: &Sender<Event>, running:
 }
 
 fn spawn_npm(cwd: &Path, spec: &ServiceSpec, cmd: &str, tx: Sender<Event>, running: Arc<Mutex<Vec<Running>>>) -> std::io::Result<u32> {
-    let script = format!("cd {} && {cmd}", sh_quote(cwd));
-    let proc::PtyChild { mut child, output } = proc::spawn_in_pty(&script, 160, 40)?;
-    let pid = child.id();
+    let proc::PtyChild { pid, output, wait } = proc::spawn_in_pty(cwd, cmd, 160, 40)?;
     let id = spec.id.clone();
     running.lock().unwrap().push(Running { id: id.clone(), pid, build_failed: None, ready_seen: false });
     let (tx_log, id_out, run_out) = (tx.clone(), id.clone(), running.clone());
     let (patterns, ready_log) = (spec.log.clone(), spec.ready_log.clone());
     thread::spawn(move || pump_log(output, tx_log, id_out, pid, run_out, patterns, ready_log));
     thread::spawn(move || {
-        let code = child.wait().ok().and_then(|s| s.code());
+        let code = wait();
         let _ = tx.send(Event::Exit { id, pid, code });
     });
     Ok(pid)
@@ -2232,8 +2244,7 @@ fn stop_processes(owned: &[u32], ports: &[u16], roots: &[PathBuf], tx: &Sender<E
     let roots: Vec<PathBuf> = roots.iter().filter_map(|r| r.canonicalize().ok()).collect();
     for &port in ports {
         for l in proc::listeners(port) {
-            let ours = proc::group_of(l.pid).is_some_and(|g| owned.contains(&g));
-            if ours { continue; }
+            if proc::belongs_to(l.pid, owned) { continue; }
             // Started outside the app (a terminal, a script): stop it only if it runs
             // inside this project — whatever its stack is.
             let inside = proc::cwd_of(l.pid).and_then(|c| c.canonicalize().ok()).is_some_and(|c| roots.iter().any(|r| c.starts_with(r)));
@@ -2391,17 +2402,8 @@ fn http_ok(port: u16, path: &str) -> bool {
     }
 }
 
-/// Native alert; the app is usually launched from Finder, where stderr goes nowhere.
 fn alert(title: &str, message: &str) {
-    eprintln!("{title}: {message}");
-    let _ = Command::new("osascript")
-        .args([
-            "-e", "on run argv",
-            "-e", "display alert (item 1 of argv) message (item 2 of argv) as critical",
-            "-e", "end run",
-            title, message,
-        ])
-        .status();
+    platform::alert(title, message);
 }
 
 fn strip_ansi(s: &str) -> String {
@@ -2427,7 +2429,7 @@ fn strip_ansi(s: &str) -> String {
 /// `git fetch --prune` that can never block on input: no terminal prompts, SSH in
 /// batch mode with a connect timeout (remotes are SSH; an app has no tty to ask on).
 fn git_fetch(repo: &Path) -> Result<(), String> {
-    let mut cmd = Command::new("git");
+    let mut cmd = proc::command("git");
     cmd.arg("-C").arg(repo).args(["fetch", "--prune", "--quiet"])
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null());
@@ -2477,7 +2479,7 @@ fn git_checkout(repo: &Path, name: &str) -> Result<String, String> {
         let local = n.split_once('/').map(|x| x.1).unwrap_or(n).to_string();
         if list.iter().any(|(l, r)| !r && *l == local) { (local, false) } else { (n.clone(), true) }
     } else { (n.clone(), false) };
-    let mut cmd = Command::new("git");
+    let mut cmd = proc::command("git");
     cmd.arg("-C").arg(repo).arg("checkout");
     if track { cmd.arg("--track"); }
     let out = cmd.arg(&target).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
@@ -2536,16 +2538,12 @@ fn untracked_patch(repo: &Path, rel: &str) -> String {
 }
 
 fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git").arg("-C").arg(dir).args(args).output().ok()?;
+    let out = proc::command("git").arg("-C").arg(dir).args(args).output().ok()?;
     if !out.status.success() && args.first().copied() != Some("status") && args.first().copied() != Some("rev-list") {
         return None;
     }
     if !out.status.success() && args.first().copied() == Some("rev-list") { return None; }
     Some(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
-}
-
-fn sh_quote(p: &Path) -> String {
-    format!("'{}'", p.display().to_string().replace('\'', r"'\''"))
 }
 
 #[cfg(test)]
@@ -2818,7 +2816,7 @@ mod tests {
         let outside = std::env::temp_dir().join(format!("devpanel-stop-out-{}", std::process::id()));
         std::fs::create_dir_all(&project).unwrap();
         std::fs::create_dir_all(&outside).unwrap();
-        let serve = |port: &str, cwd: &std::path::Path| std::process::Command::new("python3")
+        let serve = |port: &str, cwd: &std::path::Path| std::process::Command::new(if cfg!(windows) { "python" } else { "python3" })
             .args(["-m", "http.server", port, "--bind", "127.0.0.1"]).current_dir(cwd)
             .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
             .spawn().expect("python3 for the test");

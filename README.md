@@ -1,6 +1,6 @@
 # Project Hangar
 
-A native macOS app that runs the local dev servers of all your projects from one window — instead of a terminal tab per server.
+A native desktop app (macOS, with an experimental Windows port) that runs the local dev servers of all your projects from one window — instead of a terminal tab per server.
 
 Park a project in the hangar and you can start or stop each service (or the whole stack, in order), follow build output with errors highlighted, switch the environment it points at, and keep an eye on git: branch, ahead/behind, diffs, fetch and pull.
 
@@ -20,7 +20,7 @@ Built with Rust ([tao](https://github.com/tauri-apps/tao) + [wry](https://github
 
 ## Requirements
 
-- macOS (Apple Silicon or Intel)
+- macOS (Apple Silicon or Intel), or Windows 10/11 with the WebView2 runtime (experimental)
 - Rust toolchain ([rustup](https://rustup.rs))
 
 ## Build and run
@@ -32,6 +32,16 @@ cd project-hangar
 ```
 
 `build-app.sh` builds a release binary, assembles `Project Hangar.app` one folder up (set `HANGAR_APP_DIR=/Applications` to put it there instead), signs it ad hoc and opens it. If the app is already running it is left alone: quit and reopen it to use the new build.
+
+### Windows (experimental)
+
+```powershell
+git clone https://github.com/blzpedro/project-hangar.git
+cd project-hangar
+.\build-windows.ps1 -Open
+```
+
+Differences from macOS: services run with `cmd.exe` on a pseudo console; env scripts run by extension (`.ps1`, `.cmd`/`.bat`, or `.sh` through Git Bash); the window uses the system title bar; ⌘ shortcuts are Ctrl (sidebar: Ctrl+B); notifications appear under PowerShell's name until there is an installer. A new workspace goes in `%APPDATA%\Project Hangar\`.
 
 On first launch, click **+** in the sidebar to import a project.
 
@@ -179,7 +189,8 @@ cargo build --release    # just the binary, target/release/devpanel
 | `src/main.rs` | window, URL-scheme API, process management, git, logs |
 | `src/model.rs` | workspace file format and validation |
 | `src/detect.rs` | project detection for import |
-| `src/proc.rs` | starting servers on a pseudo-terminal, stopping them gently |
+| `src/proc/` | starting servers on a pseudo-terminal, stopping them, finding port owners (per OS) |
+| `src/platform.rs` | folders, dialogs, browser, editor and env scripts per OS |
 | `src/notify.rs` | native notifications (UserNotifications) |
 | `src/titlebar.rs` | traffic-light alignment, window drag from the toolbar |
 | `src/quit_hook.rs` | confirm before quitting while servers run |

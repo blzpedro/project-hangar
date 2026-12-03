@@ -847,6 +847,8 @@
   .sb-foot, .activity, .set-foot, .confirm footer, .dfoot { border-image: var(--gline) 1; }
   .sheet header, .set-scope { border-image: var(--gline) 1; }
   .row { border-image: var(--gline-soft) 1; }
+  /* Windows has its own title bar: no room needed for traffic lights. */
+  .os-win .sb-top { height: 8px; }
 </style>
 </head>
 <body>
@@ -1054,6 +1056,27 @@
     </div>
   </div>
 <script>
+// The app runs on macOS and Windows; the host says which before the page loads.
+const WIN = window.HANGAR_OS === "windows";
+const modKey = (e) => WIN ? e.ctrlKey : e.metaKey;
+if (WIN) document.documentElement.classList.add("os-win");
+/** Mac wording in the page's own text, said the Windows way. */
+const osText = (t) => !WIN ? t : t.replace(/⌘-click/g, "Ctrl-click").replace(/⌃⌘S/g, "Ctrl+B").replace(/⌘/g, "Ctrl+")
+  .replace("Show in Finder", "Show in Explorer").replace("Appearance in System Settings", "Settings → Colors")
+  .replace("System Settings → Notifications → Project Hangar", "Settings → System → Notifications")
+  .replace(/macOS/g, "Windows");
+if (WIN) addEventListener("DOMContentLoaded", () => {
+  const fix = (root) => {
+    for (const el of [root, ...root.querySelectorAll("*")]) {
+      if (el.title && /⌘|⌃/.test(el.title)) el.title = osText(el.title);
+      for (const n of el.childNodes) if (n.nodeType === 3 && /⌘|macOS|Finder|System Settings/.test(n.data) && !el.closest("pre,.log")) n.data = osText(n.data);
+    }
+  };
+  fix(document.body);
+  new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) fix(n); })
+    .observe(document.body, { childList: true, subtree: true });
+});
+
 const I = {
   play: '<svg width="15" height="15" viewBox="0 0 15 15" fill="currentColor"><path d="M4 2.8v9.4c0 .6.7 1 1.2.6l7-4.7a.75.75 0 0 0 0-1.2l-7-4.7c-.5-.4-1.2 0-1.2.6Z"/></svg>',
   stop: '<svg width="15" height="15" viewBox="0 0 15 15" fill="currentColor"><rect x="3.2" y="3.2" width="8.6" height="8.6" rx="1.4"/></svg>',
@@ -2060,7 +2083,7 @@ async function reorderProjects(ids, groups) {
   const paint = (mini) => {
     shell.classList.toggle("mini", mini);
     btn.setAttribute("aria-pressed", String(mini));
-    btn.title = mini ? "Show sidebar (⌃⌘S)" : "Hide sidebar (⌃⌘S)";
+    btn.title = (mini ? "Show sidebar" : "Hide sidebar") + (WIN ? " (Ctrl+B)" : " (⌃⌘S)");
   };
   let mini = false;
   try { mini = localStorage.getItem("hangar-sidebar-mini") === "1"; } catch (e) {}
@@ -2071,7 +2094,7 @@ async function reorderProjects(ids, groups) {
   };
   btn.onclick = toggle;
   document.addEventListener("keydown", (e) => {
-    if (e.metaKey && e.ctrlKey && !e.altKey && (e.key === "s" || e.key === "S" || e.code === "KeyS")) { e.preventDefault(); toggle(); }
+    if ((WIN ? e.ctrlKey && !e.metaKey : e.metaKey && e.ctrlKey) && !e.altKey && (WIN ? e.code === "KeyB" : e.code === "KeyS")) { e.preventDefault(); toggle(); }
   });
 })();
 // Sidebar width: drag its right edge (double-click resets); remembered per machine.
@@ -2099,7 +2122,7 @@ async function reorderProjects(ids, groups) {
 })();
 // ⌘1 / ⌘2 … jump between projects.
 document.addEventListener("keydown", (e) => {
-  if (!e.metaKey || e.altKey || e.ctrlKey || !/^[1-9]$/.test(e.key)) return;
+  if (!modKey(e) || e.altKey || (!WIN && e.ctrlKey) || !/^[1-9]$/.test(e.key)) return;
   const btn = document.querySelectorAll("#projects button[data-project]")[+e.key - 1];
   if (btn) { e.preventDefault(); switchProject(btn.dataset.project); }
 });
@@ -3022,7 +3045,7 @@ appModal.onclick = (e) => { if (e.target.id === "appset") closeAppSettings(true)
 document.getElementById("app-gear").innerHTML = I.gear;
 document.getElementById("app-settings").onclick = () => openAppSettings();
 document.addEventListener("keydown", (e) => {
-  if (e.metaKey && !e.shiftKey && !e.altKey && e.key === ",") { e.preventDefault(); openAppSettings(); }
+  if (modKey(e) && !e.shiftKey && !e.altKey && e.key === ",") { e.preventDefault(); openAppSettings(); }
 });
 loadAppSettings();
 function closeQuit() {
