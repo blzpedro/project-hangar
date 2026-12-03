@@ -1,5 +1,7 @@
 # Project Hangar
 
+**Download:** [macOS (.dmg)](https://github.com/blzpedro/project-hangar/releases/download/v0.1.0/Project-Hangar-0.1.0-macOS.dmg) · [Windows (setup .exe)](https://github.com/blzpedro/project-hangar/releases/download/v0.1.0/Project-Hangar-0.1.0-Windows-setup.exe) · [all releases](https://github.com/blzpedro/project-hangar/releases)
+
 A native desktop app (macOS, with an experimental Windows port) that runs the local dev servers of all your projects from one window — instead of a terminal tab per server.
 
 Park a project in the hangar and you can start or stop each service (or the whole stack, in order), follow build output with errors highlighted, switch the environment it points at, and keep an eye on git: branch, ahead/behind, diffs, fetch and pull.
@@ -25,7 +27,15 @@ Built with Rust ([tao](https://github.com/tauri-apps/tao) + [wry](https://github
 
 ## Install
 
-Download the installer for macOS (`.dmg`) or Windows (`-setup.exe`) from the [latest release](https://github.com/blzpedro/project-hangar/releases/latest). The builds are unsigned; the release notes say how to open them the first time.
+| System | Download (v0.1.0) |
+|---|---|
+| macOS 12+, Apple Silicon and Intel | [Project-Hangar-0.1.0-macOS.dmg](https://github.com/blzpedro/project-hangar/releases/download/v0.1.0/Project-Hangar-0.1.0-macOS.dmg) |
+| Windows 10/11 x64 (experimental) | [Project-Hangar-0.1.0-Windows-setup.exe](https://github.com/blzpedro/project-hangar/releases/download/v0.1.0/Project-Hangar-0.1.0-Windows-setup.exe) |
+
+Newer versions are on the [latest release](https://github.com/blzpedro/project-hangar/releases/latest) page. The builds are not signed with a paid certificate, so the first launch is blocked:
+
+- **macOS:** try to open the app, then choose **Open Anyway** in System Settings → Privacy & Security.
+- **Windows:** in the SmartScreen dialog, choose **More info → Run anyway**.
 
 ## Build and run
 
