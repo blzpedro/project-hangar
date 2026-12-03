@@ -688,6 +688,27 @@ fn handle(request: &wry::http::Request<Vec<u8>>, app: &App, proxy: &Proxy) -> Re
         };
         return respond(200, "text/plain; charset=utf-8", block.unwrap_or_default().into_bytes());
     }
+    if (method == "GET" && route == "/api/branches") || (method == "POST" && route == "/api/checkout") {
+        // git runs outside the lock, like diffs.
+        let id = q(query, "dir");
+        let found = {
+            let p = panel.lock().unwrap();
+            p.specs.iter().find(|s| s.id == id).map(|s| (p.root.join(s.repo()), s.repo().to_string(), p.root.clone(), p.tx.clone()))
+        };
+        let Some((repo, dir, root, tx)) = found else { return respond(404, "application/json", &br#"{"ok":false,"error":"unknown service"}"#[..]); };
+        let body = if method == "GET" {
+            branches_json(&repo)
+        } else {
+            let r = git_checkout(&repo, &q(query, "branch"));
+            if let Ok(ref now) = r { let _ = tx.send(Event::Note(format!("{dir}: switched to {now}"))); }
+            let _ = tx.send(Event::Git(vec![git_view(&root, &dir)]));
+            match r {
+                Ok(now) => format!(r#"{{"ok":true,"branch":{}}}"#, json_str(&now)),
+                Err(e) => format!(r#"{{"ok":false,"error":{}}}"#, json_str(&e)),
+            }
+        };
+        return respond(200, "application/json", body.into_bytes());
+    }
     if method == "GET" && route == "/api/diff" {
         // git runs outside the lock: a big diff must not stall the UI or the log pump.
         let (id, file) = (q(query, "dir"), q(query, "file"));
@@ -2417,6 +2438,55 @@ fn git_fetch(repo: &Path) -> Result<(), String> {
     if out.status.success() { return Ok(()); }
     let err = String::from_utf8_lossy(&out.stderr);
     Err(err.lines().find(|l| !l.trim().is_empty()).unwrap_or("git fetch failed").trim().to_string())
+}
+
+/// Local and remote branches of a repo, newest commit first.
+fn list_branches(repo: &Path) -> (String, Vec<(String, bool)>) {
+    let current = git_out(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
+    let raw = git_out(repo, &["for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/heads", "refs/remotes"]).unwrap_or_default();
+    let mut out = Vec::new();
+    for r in raw.lines() {
+        if let Some(n) = r.strip_prefix("refs/heads/") { out.push((n.to_string(), false)); }
+        else if let Some(n) = r.strip_prefix("refs/remotes/") {
+            if n.ends_with("/HEAD") { continue; }
+            out.push((n.to_string(), true));
+        }
+    }
+    (current, out)
+}
+
+fn branches_json(repo: &Path) -> String {
+    if !repo.join(".git").exists() { return r#"{"ok":false,"error":"not a git repository"}"#.into(); }
+    let (current, list) = list_branches(repo);
+    let dirty = git_out(repo, &["status", "--porcelain"]).map(|s| s.lines().count()).unwrap_or(0);
+    // A remote branch that already has a local twin adds nothing.
+    let locals: Vec<&str> = list.iter().filter(|(_, r)| !r).map(|(n, _)| n.as_str()).collect();
+    let items: Vec<String> = list.iter()
+        .filter(|(n, remote)| !*remote || !locals.contains(&n.split_once('/').map(|x| x.1).unwrap_or(n)))
+        .map(|(n, remote)| format!(r#"{{"name":{},"remote":{remote},"current":{}}}"#, json_str(n), !remote && *n == current))
+        .collect();
+    format!(r#"{{"ok":true,"current":{},"dirty":{dirty},"branches":[{}]}}"#, json_str(&current), items.join(","))
+}
+
+/// Switches to `name` (a branch listed by `list_branches`); a remote-only branch
+/// becomes a local one tracking it. Git refuses when local changes would be lost.
+fn git_checkout(repo: &Path, name: &str) -> Result<String, String> {
+    let (_, list) = list_branches(repo);
+    let Some((n, remote)) = list.iter().find(|(n, _)| n == name) else { return Err("no such branch".into()) };
+    let (target, track) = if *remote {
+        let local = n.split_once('/').map(|x| x.1).unwrap_or(n).to_string();
+        if list.iter().any(|(l, r)| !r && *l == local) { (local, false) } else { (n.clone(), true) }
+    } else { (n.clone(), false) };
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(repo).arg("checkout");
+    if track { cmd.arg("--track"); }
+    let out = cmd.arg(&target).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let msg: Vec<&str> = err.lines().filter(|l| !l.trim().is_empty()).take(4).collect();
+        return Err(msg.join(" ").trim().to_string());
+    }
+    Ok(git_out(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or(target))
 }
 
 fn git_view(root: &Path, dir: &str) -> GitView {

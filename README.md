@@ -14,7 +14,7 @@ Built with Rust ([tao](https://github.com/tauri-apps/tao) + [wry](https://github
 - **Start stack** — services start in phases: each phase starts together, and the next waits until they're ready (HTTP check, a log line, or just the process being up). Pick which services Start stack runs.
 - **Live logs** — build errors and warnings are recognised for Angular/webpack, esbuild, Vite, .NET, Python, Go and JVM tools; add your own patterns per service. ⌘-click a file in a log or diff to open it in your editor.
 - **Environments** — point a project at Dev, Test, Prod… either through a script of yours or by writing keys to a `.env` file. Prod-like envs get a warning.
-- **Git at a glance** — branch, dirty files, ahead/behind, diffs, background fetch and one-click pull. A service can also run from a pinned git worktree (e.g. `origin/main`) without touching your checkout.
+- **Git at a glance** — branch, dirty files, ahead/behind, diffs, background fetch, one-click pull and branch search and switching. A service can also run from a pinned git worktree (e.g. `origin/main`) without touching your checkout.
 - **Notifications** — build failed, build fixed, stack ready.
 - **Safe stops** — Stop all ends what the app started, plus whatever listens on the project's ports from inside the project folder. Anything else is left alone, with a note saying so.
 
@@ -140,7 +140,7 @@ Settings changes apply right away. A running service whose settings changed is t
 
 ## Import detection
 
-Import scans the chosen folder (up to 7 levels deep) and proposes services. You review the proposal before anything is saved.
+Import scans the chosen folder (up to 7 levels deep) and proposes services. You tick the services to add (nothing is selected by default) before anything is saved.
 
 | Stack | What it looks for |
 |---|---|

@@ -245,24 +245,34 @@
   body.empty .top .group, body.empty .top .sep, body.empty #plate, body.empty .activity, body.empty .count { display: none; }
   body.noenv .envgroup, body.noenv .envsep { display: none; }
   /* Import a project. */
-  .sheet.importsheet { width: min(760px, calc(100vw - 48px)); height: auto; max-height: calc(100vh - 48px); }
-  .imp-body { padding: 14px 16px; display: grid; gap: 12px; overflow: auto; min-height: 0; }
-  .imp-row { display: flex; gap: 8px; align-items: center; }
+  .sheet.confirm.importsheet { width: min(820px, calc(100vw - 48px)); height: auto; max-height: calc(100vh - 48px); }
+  .imp-body { padding: 22px 24px; display: grid; gap: 18px; overflow: auto; min-height: 0; }
+  .imp-row { display: flex; gap: 12px; align-items: center; }
   .imp-row input[type=text] { flex: 1; min-width: 0; }
   .imp-body input[type=text] {
     padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink);
     font: 12.5px ui-monospace, "SF Mono", Menlo, monospace;
   }
-  .imp-body label.f { display: grid; gap: 4px; font-size: 11.5px; color: var(--faint); flex: 1; }
+  .imp-body label.f { display: grid; gap: 6px; font-size: 11.5px; color: var(--faint); flex: 1; }
   .imp-body .hint { font-size: 12px; color: var(--faint); margin: 0; }
   .imp-body .err { color: var(--stop); font-size: 12.5px; margin: 0; }
   .imp-body button.ghost { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--chip); white-space: nowrap; }
   .imp-body button.ghost:hover { background: var(--hover); }
-  .imp-svcs { display: grid; gap: 6px; }
-  .imp-svc { display: grid; grid-template-columns: 18px minmax(110px, 1fr) minmax(160px, 2fr) 70px; gap: 8px; align-items: center; }
-  .imp-svc.head { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
-  .imp-svc .where { grid-column: 2 / -1; font-size: 11.5px; color: var(--faint); margin-top: -3px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
-  .imp-svc.off input[type=text] { opacity: .45; }
+  .imp-svcs { display: grid; gap: 10px; margin-top: 4px; }
+  .imp-svc { display: grid; grid-template-columns: 22px minmax(120px, 1fr) minmax(180px, 2fr) 76px; gap: 10px 14px; align-items: center; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  .imp-svc:hover { background: var(--hover); }
+  .imp-svc:not(.off) { border-color: color-mix(in srgb, var(--brand) 55%, var(--line)); background: color-mix(in srgb, var(--brand) 8%, transparent); }
+  .imp-svc.head { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; border: 0; background: none; cursor: default; padding: 0 16px; margin-bottom: -2px; }
+  .imp-svc .where { grid-column: 2 / -1; font-size: 11.5px; color: var(--faint); margin-top: 2px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .imp-svc.off input[type=text] { opacity: .4; }
+  .imp-svc input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 18px; height: 18px; margin: 0; border-radius: 5px; border: 1.5px solid var(--faint); background: transparent; display: grid; place-content: center; cursor: pointer; }
+  .imp-svc input[type=checkbox]:checked { background: linear-gradient(135deg, var(--brand), var(--brand-2)); border-color: transparent; }
+  .imp-svc input[type=checkbox]:checked::after { content: ""; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px,-1px); }
+  .imp-tools[hidden] { display: none; }
+  .imp-tools { display: flex; gap: 12px; align-items: center; }
+  .imp-tools input[type=text] { flex: 1; min-width: 0; }
+  .imp-tools .cnt { font-size: 12px; color: var(--faint); white-space: nowrap; }
+  .imp-svc.hide { display: none; }
   .confirm .imp-notes { margin: 10px 0 0; padding-left: 18px; font-size: 12px; color: var(--dim); list-style: disc; max-height: none; overflow: visible; border: 0; background: none; }
   .imp-notes:empty { display: none; }
   #projects { flex: 1; overflow: auto; padding: 0 8px; display: grid; align-content: start; gap: 2px; }
@@ -520,6 +530,21 @@
   }
   .branch b { font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .branch svg { flex: none; color: var(--faint); }
+  button.branch[data-tip]:hover::after { right: auto; left: 0; }
+  button.branch { position: relative; background: none; border: 1px solid transparent; border-radius: 6px; padding: 1px 6px; margin-left: -6px; cursor: pointer; }
+  button.branch:hover { background: var(--hover); border-color: var(--line); color: var(--ink); }
+  .sheet.confirm.brsheet { width: min(520px, calc(100vw - 48px)); }
+  .br-body { padding: 18px 20px; display: grid; gap: 12px; min-height: 0; }
+  .br-tools { display: flex; gap: 10px; }
+  .br-tools input { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); font: inherit; }
+  .br-tools button, .br-item { border: 1px solid var(--line); background: var(--chip); border-radius: 6px; color: var(--ink); }
+  .br-tools button { padding: 6px 12px; }
+  .br-list { display: grid; gap: 4px; max-height: 340px; overflow: auto; }
+  .br-item { display: flex; gap: 8px; align-items: center; padding: 8px 10px; text-align: left; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
+  .br-item:hover:not(:disabled) { background: var(--hover); }
+  .br-item.cur { border-color: color-mix(in srgb, var(--brand) 55%, var(--line)); background: color-mix(in srgb, var(--brand) 8%, transparent); }
+  .br-item .tag { margin-left: auto; font-family: inherit; font-size: 10.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+  .br-note { font-size: 12px; color: var(--faint); margin: 0; }
   .gitnum { position: relative; font-size: 11.5px; color: var(--hunk); font-variant-numeric: tabular-nums; }
   .meta button.act {
     position: relative;
@@ -922,12 +947,18 @@
         </div>
         <p class="err" id="imp-err" hidden></p>
         <div id="imp-review" hidden>
-          <div class="imp-row" style="margin-bottom:12px">
+          <div class="imp-row" style="margin-bottom:6px">
             <label class="f">Name<input type="text" id="imp-name"></label>
             <label class="f">Id<input type="text" id="imp-id" spellcheck="false"></label>
             <label class="f">Group<input type="text" id="imp-group" list="group-names" placeholder="None" spellcheck="false" autocomplete="off"></label>
           </div>
           <datalist id="group-names"></datalist>
+          <div class="imp-tools" id="imp-tools">
+            <input type="text" id="imp-filter" placeholder="Filter services…" spellcheck="false" autocomplete="off">
+            <span class="cnt" id="imp-count"></span>
+            <button type="button" class="ghost" id="imp-all">Select all</button>
+            <button type="button" class="ghost" id="imp-none">Select none</button>
+          </div>
           <div class="imp-svcs" id="imp-svcs"></div>
           <ul class="imp-notes" id="imp-notes"></ul>
           <p class="hint" style="margin-top:10px">Saved in project-hangar.json; edit it later for environments, phases or readiness checks.</p>
@@ -979,6 +1010,21 @@
         <button type="button" id="appset-cancel">Cancel</button>
         <button type="button" id="appset-save" class="save">Save</button>
       </footer>
+    </div>
+  </div>
+  <div id="br" class="modal" hidden>
+    <div class="sheet confirm brsheet" role="dialog" aria-modal="true" aria-labelledby="br-title">
+      <header><h2 id="br-title">Switch branch</h2></header>
+      <div class="br-body">
+        <div class="br-tools">
+          <input type="text" id="br-filter" placeholder="Search branches…" spellcheck="false" autocomplete="off">
+          <button type="button" id="br-fetch">Fetch remotes</button>
+        </div>
+        <p class="br-note" id="br-note"></p>
+        <p class="err" id="br-err" hidden style="color:var(--stop)"></p>
+        <div class="br-list" id="br-list"></div>
+      </div>
+      <footer><button type="button" id="br-close">Close</button></footer>
     </div>
   </div>
   <div id="rm" class="modal" hidden>
@@ -1426,7 +1472,7 @@ function gitMeta(s) {
   if (s.pinned) {
     return `<span class="branch pinned" title="Runs from a read-only checkout of ${esc(s.pinned)}, not your working copy">📌<b>${esc(s.pinned)}</b></span><span class="pinnote">read-only checkout</span>`;
   }
-  const out = [`<span class="branch" title="${esc(s.branch || "no branch")}">${I.branch}<b>${esc(s.branch || "no branch")}</b></span>`];
+  const out = [`<button type="button" class="branch" data-branch="${esc(s.id)}" data-tip="Switch branch">${I.branch}<b>${esc(s.branch || "no branch")}</b></button>`];
   // Refreshing (fetch of every repo, or a pull of this one): placeholders instead
   // of numbers that are about to change.
   if (s.pulling) {
@@ -2131,6 +2177,7 @@ window.devpanelConfirmQuit = (ids) => {
 const imp = document.getElementById("imp");
 const impAdd = document.getElementById("imp-add");
 let proposal = null;
+let impNotes = [];
 function impError(msg) {
   const e = document.getElementById("imp-err");
   e.hidden = !msg; e.textContent = msg || "";
@@ -2161,8 +2208,8 @@ async function detectFolder() {
     proposal = r.proposal;
     document.getElementById("imp-name").value = proposal.name;
     document.getElementById("imp-id").value = proposal.idTaken ? proposal.id + "-2" : proposal.id;
-    const rows = proposal.services.map((sv, i) => `<div class="imp-svc" data-i="${i}">
-        <input type="checkbox" checked aria-label="Include ${esc(sv.id)}">
+    const rows = proposal.services.map((sv, i) => `<div class="imp-svc off" data-i="${i}">
+        <input type="checkbox" aria-label="Include ${esc(sv.id)}">
         <input type="text" data-k="id" value="${esc(sv.id)}" spellcheck="false" aria-label="Service id">
         <input type="text" data-k="command" value="${esc(sv.command)}" spellcheck="false" aria-label="Command">
         <input type="text" data-k="port" value="${sv.port == null ? "" : sv.port}" placeholder="none" aria-label="Port">
@@ -2171,18 +2218,53 @@ async function detectFolder() {
     document.getElementById("imp-svcs").innerHTML = proposal.services.length
       ? `<div class="imp-svc head"><span></span><span>Service</span><span>Command</span><span>Port</span></div>` + rows
       : `<p class="hint">No dev servers found. Add services by hand in project-hangar.json.</p>`;
-    document.getElementById("imp-notes").innerHTML = (proposal.notes || []).map(n => `<li>${esc(n)}</li>`).join("");
+    impNotes = (proposal.notes || []).filter(n => !/both use port/.test(n));
     document.getElementById("imp-review").hidden = false;
-    impAdd.disabled = !proposal.services.length;
+    document.getElementById("imp-tools").hidden = !proposal.services.length;
+    document.getElementById("imp-filter").value = "";
+    impSync();
   } catch (e) {
     impError(String(e));
   } finally {
     btn.disabled = false; btn.textContent = "Detect";
   }
 }
-document.getElementById("imp-svcs").addEventListener("change", (e) => {
-  const row = e.target.closest(".imp-svc");
-  if (row && e.target.type === "checkbox") row.classList.toggle("off", !e.target.checked);
+const impRows = () => [...document.querySelectorAll("#imp-svcs .imp-svc[data-i]")];
+function impSync() {
+  const rows = impRows();
+  let n = 0;
+  for (const r of rows) { const on = r.querySelector("input[type=checkbox]").checked; r.classList.toggle("off", !on); if (on) n++; }
+  document.getElementById("imp-count").textContent = `${n} of ${rows.length} selected`;
+  // Port clashes only matter between the services that will be added.
+  const byPort = {};
+  for (const r of rows) {
+    if (r.classList.contains("off")) continue;
+    const port = r.querySelector("input[data-k=port]").value.trim();
+    if (port) (byPort[port] ||= []).push(r.querySelector("input[data-k=id]").value.trim());
+  }
+  const clashes = Object.entries(byPort).filter(([, ids]) => ids.length > 1)
+    .map(([port, ids]) => `${ids.join(", ")} all use port ${port}: change ${ids.length > 2 ? "some" : "one"}.`);
+  document.getElementById("imp-notes").innerHTML = [...impNotes, ...clashes].map(n => `<li>${esc(n)}</li>`).join("");
+  impAdd.disabled = n === 0;
+  impAdd.textContent = n ? `Add project (${n} service${n === 1 ? "" : "s"})` : "Add project";
+}
+function impSetAll(on) {
+  for (const r of impRows()) if (!r.classList.contains("hide")) r.querySelector("input[type=checkbox]").checked = on;
+  impSync();
+}
+document.getElementById("imp-svcs").addEventListener("change", impSync);
+document.getElementById("imp-svcs").addEventListener("input", impSync);
+document.getElementById("imp-svcs").addEventListener("click", (e) => {
+  const row = e.target.closest(".imp-svc[data-i]");
+  if (!row || e.target.closest("input")) return;
+  const cb = row.querySelector("input[type=checkbox]");
+  cb.checked = !cb.checked; impSync();
+});
+document.getElementById("imp-all").onclick = () => impSetAll(true);
+document.getElementById("imp-none").onclick = () => impSetAll(false);
+document.getElementById("imp-filter").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  for (const r of impRows()) r.classList.toggle("hide", !!q && !r.textContent.toLowerCase().includes(q) && !r.querySelector("input[data-k=id]").value.toLowerCase().includes(q));
 });
 document.getElementById("add-project").onclick = openImport;
 document.getElementById("empty-add").onclick = openImport;
@@ -2230,9 +2312,56 @@ impAdd.onclick = async () => {
   } catch (e) {
     impError(String(e));
   } finally {
-    impAdd.disabled = false; impAdd.textContent = "Add project";
+    impSync();
   }
 };
+// ── Switch branch ────────────────────────────────────────────────────────
+const brEl = document.getElementById("br");
+let brId = "", brData = null, brBusy = false;
+function brErr(m) { const e = document.getElementById("br-err"); e.hidden = !m; e.textContent = m || ""; }
+function brRender() {
+  const q = document.getElementById("br-filter").value.trim().toLowerCase();
+  const list = (brData ? brData.branches : []).filter(b => !q || b.name.toLowerCase().includes(q));
+  document.getElementById("br-list").innerHTML = list.length ? list.map(b =>
+    `<button type="button" class="br-item${b.current ? " cur" : ""}" data-b="${esc(b.name)}" ${b.current || brBusy ? "disabled" : ""}>${I.branch}<span>${esc(b.name)}</span><span class="tag">${b.current ? "current" : b.remote ? "remote" : "local"}</span></button>`).join("")
+    : `<p class="br-note">No branch matches.</p>`;
+  document.getElementById("br-note").textContent = brData && brData.dirty
+    ? `${brData.dirty} uncommitted change${brData.dirty === 1 ? "" : "s"}: git will refuse a switch that would overwrite them.` : "";
+}
+async function brLoad(keepErr) {
+  try {
+    const r = await (await fetch("/api/branches?dir=" + encodeURIComponent(brId) + "&project=" + encodeURIComponent(currentProject))).json();
+    if (!r.ok) { brErr(r.error || "Could not read branches."); brData = null; } else { if (!keepErr) brErr(""); brData = r; }
+  } catch (e) { brErr(String(e)); }
+  brRender();
+}
+function openBranches(id) {
+  brId = id; brData = null; brBusy = false; brErr("");
+  document.getElementById("br-filter").value = "";
+  document.getElementById("br-list").innerHTML = "";
+  brEl.hidden = false; document.body.classList.add("modal-open");
+  brLoad();
+  document.getElementById("br-filter").focus();
+}
+function closeBranches() { brEl.hidden = true; if (!popId) document.body.classList.remove("modal-open"); }
+document.getElementById("br-close").onclick = closeBranches;
+brEl.onclick = (e) => { if (e.target.id === "br") closeBranches(); };
+document.getElementById("br-filter").addEventListener("input", brRender);
+document.getElementById("br-fetch").onclick = async (e) => {
+  const btn = e.currentTarget; btn.disabled = true; btn.textContent = "Fetching…";
+  try { await post("/api/fetch?project=" + encodeURIComponent(currentProject)); await new Promise(r => setTimeout(r, 2500)); await brLoad(); }
+  finally { btn.disabled = false; btn.textContent = "Fetch remotes"; }
+};
+document.getElementById("br-list").addEventListener("click", async (e) => {
+  const b = e.target.closest(".br-item[data-b]");
+  if (!b || brBusy) return;
+  brBusy = true; brErr(""); brRender();
+  try {
+    const r = await (await fetch(`/api/checkout?dir=${encodeURIComponent(brId)}&branch=${encodeURIComponent(b.dataset.b)}&project=${encodeURIComponent(currentProject)}`, { method: "POST" })).json();
+    if (r.ok) { closeBranches(); tick(); } else brErr(r.error || "Could not switch.");
+  } catch (err) { brErr(String(err)); }
+  finally { brBusy = false; if (!brEl.hidden) await brLoad(true); }
+});
 const rm = document.getElementById("rm");
 const rmGo = document.getElementById("rm-go");
 let rmId = "";
@@ -2914,6 +3043,7 @@ document.addEventListener("keydown", (e) => {
     else if (!setModal.hidden) closeSettings();
     else if (!appModal.hidden) closeAppSettings(true);
     else if (!imp.hidden) closeImport();
+    else if (!brEl.hidden) closeBranches();
     else if (popId && document.activeElement.id === "modal-filter" && fileFilter) {
       fileFilter = ""; e.target.value = ""; fileSig = ""; tick();
     } else if (popId) closeModal();
@@ -3030,7 +3160,8 @@ document.getElementById("plate").onclick = (e) => {
   } else if (b.dataset.log) {
     openLogs.has(b.dataset.log) ? openLogs.delete(b.dataset.log) : openLogs.add(b.dataset.log);
     tick();
-  } else if (b.dataset.pull) post("/api/pull?dir=" + encodeURIComponent(b.dataset.pull));
+  } else if (b.dataset.branch) openBranches(b.dataset.branch);
+  else if (b.dataset.pull) post("/api/pull?dir=" + encodeURIComponent(b.dataset.pull));
   else if (b.dataset.start) post("/api/start?id=" + encodeURIComponent(b.dataset.start));
   else if (b.dataset.kill) post("/api/kill?id=" + encodeURIComponent(b.dataset.kill));
   else if (b.dataset.restart) post("/api/restart-one?id=" + encodeURIComponent(b.dataset.restart));
