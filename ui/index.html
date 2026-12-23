@@ -269,6 +269,12 @@
   .imp-svc input[type=checkbox]:checked { background: linear-gradient(135deg, var(--brand), var(--brand-2)); border-color: transparent; }
   .imp-svc input[type=checkbox]:checked::after { content: ""; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px,-1px); }
   .imp-tools[hidden] { display: none; }
+  .pickbar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .pickbar[hidden] { display: none; }
+  .pickbar .cnt { margin-right: auto; font-size: 12px; color: var(--faint); }
+  .pickbar button { font: inherit; font-size: 12px; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+  .pickbar button:hover:not(:disabled) { background: var(--line); }
+  .pickbar button:disabled { opacity: .45; cursor: default; }
   .imp-tools { display: flex; gap: 12px; align-items: center; }
   .imp-tools input[type=text] { flex: 1; min-width: 0; }
   .imp-tools .cnt { font-size: 12px; color: var(--faint); white-space: nowrap; }
@@ -905,6 +911,11 @@
       <p>Park your first project: pick its folder and Project Hangar finds the dev servers inside (npm, pnpm, yarn, .NET, Django). You review them before anything is saved, and nothing in the folder changes.</p>
       <button type="button" class="btn primary" id="empty-add">Park a project…</button>
     </div>
+    <div class="pickbar" id="pickbar" hidden>
+      <span class="cnt" id="pickcount"></span>
+      <button type="button" id="pick-all" data-tip="Include every service in Start stack">Select all</button>
+      <button type="button" id="pick-none" data-tip="Leave every service out of Start stack">Select none</button>
+    </div>
     <div id="plate"></div>
     </main>
     <section class="activity" id="activity" aria-label="Activity">
@@ -1210,6 +1221,7 @@ function switchProject(id) {
   closeModal();
   plateSig = "";
   document.getElementById("plate").innerHTML = "";
+  document.getElementById("pickbar").hidden = true;
   document.getElementById("notes").dataset.html = "";
   tick();
 }
@@ -1519,6 +1531,7 @@ function stateLabel(state) {
   if (state === "running") return ["running", "Running"];
   if (state === "starting") return ["starting", "Starting…"];
   if (state === "queued") return ["queued", "Queued"];
+  if (state === "blocked") return ["queued", "Port in use"];
   if (state.startsWith("exit")) return ["bad", "Exited " + state.slice(5)];
   return ["", "Stopped"];
 }
@@ -1653,7 +1666,7 @@ function rowView(s) {
         ${s.staleEnv ? `<span class="envchip" data-tip="Started with ${esc(s.staleEnv)}: restart to switch">${esc(s.staleEnv)}</span>` : ""}
         ${s.staleConfig ? `<span class="cfgchip" title="Its settings changed: restart it to apply them">settings changed</span>` : ""}
         ${waitChip}
-        <span class="state ${stateCls}">${stateText}</span>
+        <span class="state ${stateCls}"${s.heldBy ? ` title="${esc(`:${s.port} is held by ${s.heldBy}`)}"` : ""}>${stateText}</span>
         <span class="acts">${act}</span>
       </div>
       <div class="meta">${git}${build}</div>
@@ -1665,7 +1678,7 @@ function rowView(s) {
     </div>`;
   const lastAt = lastBuild ? lastBuild.at + lastBuild.ok : "";
   const logUi = [noiseOff, tall, !!err, logCopiedAt.get(s.id) && Date.now() - logCopiedAt.get(s.id) < 1500].join("");
-  const sig = [s.id, s.state, s.port, s.staleEnv || "", s.staleConfig ? 1 : 0, s.skip ? 1 : 0, s.inEnv ? 1 : 0, waitChip, open ? 1 : 0, git, copy, builds.length, lastAt, logUi].join("\u0001");
+  const sig = [s.id, s.state, s.heldBy || "", s.port, s.staleEnv || "", s.staleConfig ? 1 : 0, s.skip ? 1 : 0, s.inEnv ? 1 : 0, waitChip, open ? 1 : 0, git, copy, builds.length, lastAt, logUi].join("\u0001");
   return { id: s.id, sig, html, tone, msg };
 }
 let waitingOn = [];
@@ -1791,6 +1804,11 @@ function render(data) {
   const traces = document.getElementById("traces");
   traces.dataset.tip = allOpen ? "Hide all traces" : "Show all traces";
   traces.setAttribute("aria-pressed", String(allOpen));
+  const picked = lastServices.filter(s => !s.skip).length;
+  document.getElementById("pickbar").hidden = lastServices.length < 2;
+  document.getElementById("pickcount").textContent = `${picked} of ${lastServices.length} in Start stack`;
+  document.getElementById("pick-all").disabled = picked === lastServices.length;
+  document.getElementById("pick-none").disabled = picked === 0;
   const plate = document.getElementById("plate");
   const pieces = lastServices.map(s => rowView(s));
   const sig = pieces.map(p => p.sig).join("\n");
@@ -2423,6 +2441,7 @@ rmGo.onclick = async () => {
       try { localStorage.removeItem("hangar-project"); } catch (e) {}
       plateSig = "";
       document.getElementById("plate").innerHTML = "";
+      document.getElementById("pickbar").hidden = true;
       document.getElementById("notes").dataset.html = "";
     }
     tick();
@@ -3127,6 +3146,8 @@ function toBottom(id) {
   const pre = document.querySelector(`.log[data-repo="${CSS.escape(id)}"]`);
   if (pre) pre.scrollTop = pre.scrollHeight;
 }
+document.getElementById("pick-all").onclick = () => post("/api/skipall?on=0").then(tick);
+document.getElementById("pick-none").onclick = () => post("/api/skipall?on=1").then(tick);
 document.getElementById("plate").onchange = (e) => {
   const pick = e.target.closest("input.pick");
   if (!pick) return;

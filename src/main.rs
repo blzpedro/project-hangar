@@ -246,6 +246,9 @@ struct Panel {
     ready_timeout: Duration,
     /// Stack ports that answered the last background probe (see probe loop in main).
     up: Vec<u16>,
+    /// Stack ports answered by someone else (another project, an unrelated app):
+    /// port → who. They are never part of `up`.
+    foreign: HashMap<u16, String>,
     rows: Vec<SvcUi>,
     git: Vec<GitView>,
     events: Receiver<Event>,
@@ -592,15 +595,33 @@ fn measure_titlebar(window: &tao::window::Window, webview: &wry::WebView) {
 /// probe its ports (never while holding the lock).
 fn spawn_panel_threads(panel: &Arc<Mutex<Panel>>) {
     let probe = panel.clone();
-    thread::spawn(move || loop {
-        let ports: Vec<u16> = {
-            let p = probe.lock().unwrap();
-            if p.retired { return; }
-            p.rows.iter().filter(|r| p.visible(r.spec_idx)).filter_map(|r| r.port).collect()
-        };
-        let up = probe_ports(&ports);
-        probe.lock().unwrap().up = up;
-        thread::sleep(Duration::from_secs(1));
+    thread::spawn(move || {
+        // Finding a port's owner costs a couple of lsof runs: remember it briefly.
+        let mut seen: HashMap<u16, (Instant, Option<String>)> = HashMap::new();
+        loop {
+            let (ports, claim) = {
+                let p = probe.lock().unwrap();
+                if p.retired { return; }
+                let ports: Vec<u16> = p.rows.iter().filter(|r| p.visible(r.spec_idx)).filter_map(|r| r.port).collect();
+                (ports, p.claim())
+            };
+            let open = probe_ports(&ports);
+            seen.retain(|port, (at, _)| open.contains(port) && at.elapsed() < Duration::from_secs(3));
+            let (mut up, mut foreign) = (Vec::new(), HashMap::new());
+            for port in open {
+                let (_, holder) = seen.entry(port).or_insert_with(|| (Instant::now(), claim.holder(port)));
+                match holder {
+                    Some(who) => { foreign.insert(port, who.clone()); }
+                    None => up.push(port),
+                }
+            }
+            {
+                let mut p = probe.lock().unwrap();
+                p.up = up;
+                p.foreign = foreign;
+            }
+            thread::sleep(Duration::from_secs(1));
+        }
     });
     let pump = panel.clone();
     thread::spawn(move || loop {
@@ -774,6 +795,10 @@ fn handle(request: &wry::http::Request<Vec<u8>>, app: &App, proxy: &Proxy) -> Re
                 let id = q(query, "id");
                 let on = q(query, "on") == "1";
                 p.set_skip(&id, on);
+            }
+            "/api/skipall" => {
+                let list = if q(query, "on") == "1" { p.specs.iter().map(|s| s.id.clone()).collect() } else { Vec::new() };
+                p.set_skip_list(list);
             }
             "/api/stop" => p.stop_all(),
             "/api/quit" => {
@@ -1153,6 +1178,7 @@ impl Panel {
             root,
             ready_timeout: Duration::from_secs(stack.ready_timeout_sec),
             up: Vec::new(),
+            foreign: HashMap::new(),
             specs,
             rows,
             git: Vec::new(),
@@ -1386,7 +1412,8 @@ impl Panel {
     /// (with the current env, which start_stack re-applies).
     fn restart_stack(&mut self) {
         self.stop_all();
-        let ports: Vec<u16> = self.rows.iter().filter(|r| self.visible(r.spec_idx)).filter_map(|r| r.port).collect();
+        let ports: Vec<u16> = self.rows.iter().filter(|r| self.visible(r.spec_idx)).filter_map(|r| r.port)
+            .filter(|p| !self.foreign.contains_key(p)).collect();
         let tx = self.tx.clone();
         self.note("restarting stack");
         thread::spawn(move || {
@@ -1465,6 +1492,9 @@ impl Panel {
                 ""
             };
             let state = if state.is_empty() { r.state.label() } else { state.into() };
+            let held_by = r.port.filter(|_| state != "starting" && state != "queued").and_then(|p| self.foreign.get(&p));
+            let state = if held_by.is_some() { "blocked".into() } else { state };
+            let held_by = held_by.map(|w| json_str(w)).unwrap_or_else(|| "null".into());
             let skip = self.skip.contains(&spec.id);
             let pulling = spec.pinned.is_none() && self.pulling.iter().any(|d| d == spec.repo());
             let pinned = match (&spec.pinned, &r.pinned_at) {
@@ -1480,7 +1510,7 @@ impl Panel {
             let stale_env = if stale.contains(&spec.id) { json_str(&self.env_label(&r.started_with)) } else { "null".into() };
             let stale_config = self.config_stale.contains(&spec.id);
             format!(
-                r#"{{"id":{},"port":{},"state":{},"staleEnv":{stale_env},"staleConfig":{stale_config},"skip":{skip},"phase":{},"pulling":{pulling},"pinned":{pinned},"onlyEnvs":[{only_envs}],"inEnv":{in_env},"logPatterns":{log_patterns},"branch":{},"dirty":{dirty},"ahead":{ahead},"behind":{behind},"files":[{files}],"rev":{},"lastLine":{last_line},"buildError":{build_error},"buildOk":{},"builds":[{builds}]{log}}}"#,
+                r#"{{"id":{},"port":{},"state":{},"heldBy":{held_by},"staleEnv":{stale_env},"staleConfig":{stale_config},"skip":{skip},"phase":{},"pulling":{pulling},"pinned":{pinned},"onlyEnvs":[{only_envs}],"inEnv":{in_env},"logPatterns":{log_patterns},"branch":{},"dirty":{dirty},"ahead":{ahead},"behind":{behind},"files":[{files}],"rev":{},"lastLine":{last_line},"buildError":{build_error},"buildOk":{},"builds":[{builds}]{log}}}"#,
                 json_str(&spec.id),
                 r.port.map(|p| p.to_string()).unwrap_or_else(|| "null".into()),
                 json_str(&state),
@@ -1664,7 +1694,13 @@ impl Panel {
     fn start_one(&mut self, idx: usize) {
         let spec = self.specs[idx].clone();
         let port = spec.port;
-        if self.running.lock().unwrap().iter().any(|r| r.id == spec.id) || port.is_some_and(port_open) { return; }
+        if self.running.lock().unwrap().iter().any(|r| r.id == spec.id) { return; }
+        if let Some(p) = port.filter(|p| port_open(*p)) {
+            if let Some(who) = self.claim().holder(p) {
+                self.note(format!("{} not started: :{p} is held by {who}", spec.id));
+            }
+            return;
+        }
         let profile = self.profile.clone();
         if let Some(row) = self.rows.iter_mut().find(|r| r.spec_idx == idx) {
             row.state = RunState::Starting;
@@ -1698,7 +1734,16 @@ impl Panel {
     /// Folders a foreign process must run in for Stop to touch it: the project
     /// and its pinned checkouts.
     fn stop_roots(&self) -> Vec<PathBuf> {
-        vec![self.root.clone(), self.workspace.join(STATE_DIR)]
+        let pinned = self.specs.iter().filter(|s| s.pinned.is_some())
+            .map(|s| pinned_checkout(&self.workspace, &self.spec.id, &s.id));
+        std::iter::once(self.root.clone()).chain(pinned).collect()
+    }
+
+    fn claim(&self) -> Claim {
+        let spawned = self.running.lock().unwrap().iter()
+            .map(|r| (self.rows.iter().find(|row| self.specs[row.spec_idx].id == r.id).and_then(|row| row.port), r.pid))
+            .collect();
+        Claim { roots: self.stop_roots(), spawned }
     }
 
     /// Part of Start stack with the current env (onlyEnvs)?
@@ -1754,7 +1799,9 @@ impl Panel {
     fn live_ids(&self) -> Vec<String> {
         let owned: Vec<String> = self.running.lock().unwrap().iter().map(|r| r.id.clone()).collect();
         let rows: Vec<&SvcUi> = self.rows.iter().filter(|r| self.visible(r.spec_idx)).collect();
-        let up = probe_ports(&rows.iter().filter_map(|r| r.port).collect::<Vec<_>>());
+        let claim = self.claim();
+        let mut up = probe_ports(&rows.iter().filter_map(|r| r.port).collect::<Vec<_>>());
+        up.retain(|&p| claim.holder(p).is_none());
         rows.iter()
             .map(|r| &self.specs[r.spec_idx].id)
             .filter(|id| owned.contains(id))
@@ -1798,7 +1845,9 @@ impl Panel {
             let skipped = self.skip.join(", ");
             self.note(format!("start stack skips {skipped}"));
         }
-        let up = probe_ports(&plan.iter().filter_map(|(_, p)| *p).collect::<Vec<_>>());
+        let claim = self.claim();
+        let mut up = probe_ports(&plan.iter().filter_map(|(_, p)| *p).collect::<Vec<_>>());
+        up.retain(|&p| claim.holder(p).is_none());
         let listening = |port: &Option<u16>| port.is_some_and(|p| up.contains(&p));
         let first_phase = plan.iter().map(|(s, _)| s.phase).min().unwrap_or(1);
         for (spec, port) in &plan {
@@ -1827,8 +1876,17 @@ impl Panel {
                 for (spec, port) in batch.iter().copied() {
                     if stopped() { return; }
                     if let Some(p) = port.filter(|p| port_open(*p)) {
-                        let _ = tx.send(Event::Note(format!("{} already on :{p}", spec.id)));
-                        wave.push((spec, 0));
+                        match claim.holder(p) {
+                            None => {
+                                let _ = tx.send(Event::Note(format!("{} already on :{p}", spec.id)));
+                                wave.push((spec, 0));
+                            }
+                            Some(who) => {
+                                let _ = tx.send(Event::Note(format!("{} not started: :{p} is held by {who}", spec.id)));
+                                let _ = tx.send(Event::Exit { id: spec.id.clone(), pid: 0, code: Some(0) });
+                                not_ready.push(spec.id.clone());
+                            }
+                        }
                         continue;
                     }
                     match ensure_and_spawn(&launch, spec, &tx, &running) {
@@ -1939,18 +1997,7 @@ impl Panel {
         let root = self.root.clone();
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let out = proc::command("git")
-                .args(["-C", &root.join(&dir).to_string_lossy(), "pull", "--ff-only"])
-                .output();
-            match out {
-                Ok(o) => {
-                    let bytes = if o.status.success() { o.stdout } else { o.stderr };
-                    let text = String::from_utf8_lossy(&bytes);
-                    let line = text.lines().last().unwrap_or("pull done").to_string();
-                    let _ = tx.send(Event::Note(format!("{dir}: {line}")));
-                }
-                Err(e) => { let _ = tx.send(Event::Note(format!("{dir} pull: {e}"))); }
-            }
+            let _ = tx.send(Event::Note(format!("{dir}: {}", git_pull(&root.join(&dir)))));
             let _ = tx.send(Event::Git(all_dirs.iter().map(|d| git_view(&root, d)).collect()));
             let _ = tx.send(Event::Pulled(dir));
         });
@@ -1960,6 +2007,43 @@ impl Panel {
 /// Folder of the read-only checkout a pinned service runs from.
 fn pinned_checkout(workspace: &Path, project: &str, service: &str) -> PathBuf {
     workspace.join(STATE_DIR).join("worktrees").join(format!("{project}-{service}"))
+}
+
+/// What makes a listener on one of a project's ports "ours": it was spawned by
+/// the app for this project, or it runs inside the project's folders. Two
+/// projects can use the same port; only the one actually serving it is up.
+struct Claim {
+    roots: Vec<PathBuf>,
+    /// (port, pid) of the processes the app started for this project.
+    spawned: Vec<(Option<u16>, u32)>,
+}
+
+impl Claim {
+    /// Who holds an answering `port`, when it isn't this project. None: ours (or
+    /// there is no way to tell, e.g. another user's process).
+    fn holder(&self, port: u16) -> Option<String> {
+        let pids: Vec<u32> = self.spawned.iter().map(|&(_, pid)| pid).collect();
+        let roots: Vec<PathBuf> = self.roots.iter().filter_map(|r| r.canonicalize().ok()).collect();
+        let mut other = None;
+        for l in proc::listeners(port) {
+            if proc::belongs_to(l.pid, &pids) { return None; }
+            let cwd = proc::cwd_of(l.pid).and_then(|c| c.canonicalize().ok()).filter(|c| c.parent().is_some());
+            match cwd {
+                Some(c) if roots.iter().any(|r| c.starts_with(r)) => return None,
+                // No telling where it runs (a container runtime, say): ours if
+                // we have a live process meant to serve this port.
+                None if self.spawned.iter().any(|&(p, _)| p == Some(port)) => return None,
+                c => {
+                    let folder = c.and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned()));
+                    other = Some(match folder {
+                        Some(f) => format!("{} in {f} (pid {})", l.command, l.pid),
+                        None => format!("{} (pid {})", l.command, l.pid),
+                    });
+                }
+            }
+        }
+        other
+    }
 }
 
 /// Where a service's command runs: its folder in your working copy, or in its
@@ -2428,15 +2512,56 @@ fn strip_ansi(s: &str) -> String {
 
 /// `git fetch --prune` that can never block on input: no terminal prompts, SSH in
 /// batch mode with a connect timeout (remotes are SSH; an app has no tty to ask on).
-fn git_fetch(repo: &Path) -> Result<(), String> {
+/// `git -C repo` for commands that talk to a remote: never prompts, and gives up
+/// on a connection that hangs.
+fn git_network(repo: &Path) -> std::process::Command {
     let mut cmd = proc::command("git");
-    cmd.arg("-C").arg(repo).args(["fetch", "--prune", "--quiet"])
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null());
+    cmd.arg("-C").arg(repo).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
     if std::env::var_os("GIT_SSH_COMMAND").is_none() {
         cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3");
     }
-    let out = cmd.output().map_err(|e| e.to_string())?;
+    cmd
+}
+
+/// Fast-forwards the current branch. Uncommitted changes are stashed first and
+/// put back afterwards; the line returned is what the activity note shows.
+fn git_pull(repo: &Path) -> String {
+    let out = match git_network(repo).args(["pull", "--ff-only", "--autostash"]).output() {
+        Ok(o) => o,
+        Err(e) => return format!("pull failed: {e}"),
+    };
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    if !out.status.success() { return format!("pull refused: {}", pull_error(&stderr)); }
+    // git still exits 0 when putting the changes back conflicts.
+    if stderr.contains("autostash resulted in conflicts") || stdout.contains("autostash resulted in conflicts") {
+        return "pulled, but your changes conflict with it: resolve the marked files (they are also kept in git stash)".into();
+    }
+    let line = stdout.lines().last().unwrap_or("pull done");
+    if stderr.contains("Applied autostash") || stdout.contains("Applied autostash") {
+        format!("{line} (your changes were stashed and put back)")
+    } else {
+        line.to_string()
+    }
+}
+
+/// Why git refused a pull, in one line. Its last stderr line is often just
+/// "Aborting"; the reason, and the files in the way, come before it.
+fn pull_error(stderr: &str) -> String {
+    let files: Vec<&str> = stderr.lines().filter(|l| l.starts_with('\t')).map(str::trim).collect();
+    if !files.is_empty() {
+        let kind = if stderr.contains("untracked") { "untracked files" } else { "local changes" };
+        let more = files.len().saturating_sub(5);
+        let tail = if more > 0 { format!(" (+{more} more)") } else { String::new() };
+        return format!("your {kind} would be overwritten: {}{tail}. Commit or stash them first", files[..files.len() - more].join(", "));
+    }
+    let line = stderr.lines().map(str::trim)
+        .find(|l| l.starts_with("fatal:") || l.starts_with("error:"))
+        .or_else(|| stderr.lines().map(str::trim).find(|l| !l.is_empty()));
+    line.unwrap_or("git pull failed").to_string()
+}
+
+fn git_fetch(repo: &Path) -> Result<(), String> {
+    let out = git_network(repo).args(["fetch", "--prune", "--quiet"]).output().map_err(|e| e.to_string())?;
     if out.status.success() { return Ok(()); }
     let err = String::from_utf8_lossy(&out.stderr);
     Err(err.lines().find(|l| !l.trim().is_empty()).unwrap_or("git fetch failed").trim().to_string())
@@ -2810,6 +2935,73 @@ mod tests {
 
     /// Stop all stops what runs inside the project, whatever its stack, and never
     /// an unrelated process that happens to sit on one of its ports.
+    /// Two projects on the same port: only the one actually serving it claims it.
+    #[test]
+    fn a_shared_port_belongs_to_one_project() {
+        let base = std::env::temp_dir().join(format!("hangar-claim-{}", std::process::id()));
+        let (a, b) = (base.join("a"), base.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let mut server = std::process::Command::new(if cfg!(windows) { "python" } else { "python3" })
+            .args(["-m", "http.server", "47421", "--bind", "127.0.0.1"]).current_dir(&a)
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        let t0 = std::time::Instant::now();
+        while !super::port_open(47421) && t0.elapsed() < std::time::Duration::from_secs(10) {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let claim = |root: &std::path::Path| super::Claim { roots: vec![root.to_path_buf()], spawned: Vec::new() };
+        let (mine, theirs) = (claim(&a).holder(47421), claim(&b).holder(47421));
+        let _ = server.kill();
+        let _ = server.wait();
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(mine, None);
+        assert!(theirs.as_deref().is_some_and(|w| w.contains(" in a ")), "{theirs:?}");
+    }
+
+    #[test]
+    fn a_refused_pull_says_why() {
+        let dirty = "From host:repo\n   a..b  develop -> origin/develop\nerror: Your local changes to the following files would be overwritten by merge:\n\tsrc/a.css\nPlease commit your changes or stash them before you merge.\nAborting\n";
+        assert_eq!(super::pull_error(dirty), "your local changes would be overwritten: src/a.css. Commit or stash them first");
+        assert_eq!(super::pull_error("hint: x\nfatal: Not possible to fast-forward, aborting.\n"), "fatal: Not possible to fast-forward, aborting.");
+    }
+
+    #[test]
+    fn pull_keeps_uncommitted_changes() {
+        let base = std::env::temp_dir().join(format!("hangar-pull-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let git = |dir: &std::path::Path, args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false"]).args(args)
+            .output().unwrap().status.success(), "git {args:?}");
+        let (up, mine) = (base.join("up"), base.join("mine"));
+        std::fs::create_dir_all(&up).unwrap();
+        let text = "a\nb\nc\nd\ne\nf\ng\nh\n";
+        git(&up, &["init", "-q"]);
+        std::fs::write(up.join("f"), text).unwrap();
+        git(&up, &["add", "f"]);
+        git(&up, &["commit", "-qm", "1"]);
+        git(&base, &["clone", "-q", "up", "mine"]);
+        git(&mine, &["config", "user.name", "t"]);
+        git(&mine, &["config", "user.email", "t@t"]);
+        git(&mine, &["config", "core.autocrlf", "false"]);
+        let commit = |body: String| {
+            std::fs::write(up.join("f"), body).unwrap();
+            git(&up, &["commit", "-qam", "n"]);
+        };
+
+        std::fs::write(mine.join("f"), text.replace("h", "mine")).unwrap();
+        commit(text.replace("a", "theirs"));
+        let line = super::git_pull(&mine);
+        assert!(line.contains("stashed and put back"), "{line}");
+        let now = std::fs::read_to_string(mine.join("f")).unwrap();
+        assert!(now.contains("theirs") && now.contains("mine"), "{now}");
+
+        commit(text.replace("h", "clash"));
+        let line = super::git_pull(&mine);
+        assert!(line.contains("conflict"), "{line}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn stopping_only_touches_listeners_inside_the_project() {
         let project = std::env::temp_dir().join(format!("devpanel-stop-{}", std::process::id()));
