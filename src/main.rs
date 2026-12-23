@@ -2526,18 +2526,22 @@ fn git_network(repo: &Path) -> std::process::Command {
 /// Fast-forwards the current branch. Uncommitted changes are stashed first and
 /// put back afterwards; the line returned is what the activity note shows.
 fn git_pull(repo: &Path) -> String {
+    // Asked of the repository, not read from git's messages: those change between versions.
+    let has = |args: &[&str]| git_out(repo, args).is_some_and(|o| !o.trim().is_empty());
+    let dirty = has(&["status", "--porcelain", "--untracked-files=no"]);
     let out = match git_network(repo).args(["pull", "--ff-only", "--autostash"]).output() {
         Ok(o) => o,
         Err(e) => return format!("pull failed: {e}"),
     };
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    if !out.status.success() { return format!("pull refused: {}", pull_error(&stderr)); }
+    if !out.status.success() { return format!("pull refused: {}", pull_error(&String::from_utf8_lossy(&out.stderr))); }
     // git still exits 0 when putting the changes back conflicts.
-    if stderr.contains("autostash resulted in conflicts") || stdout.contains("autostash resulted in conflicts") {
+    if has(&["ls-files", "--unmerged"]) {
         return "pulled, but your changes conflict with it: resolve the marked files (they are also kept in git stash)".into();
     }
+    let stdout = String::from_utf8_lossy(&out.stdout);
     let line = stdout.lines().last().unwrap_or("pull done");
-    if stderr.contains("Applied autostash") || stdout.contains("Applied autostash") {
+    // Only say so when there was something to pull, hence something was stashed.
+    if dirty && !stdout.starts_with("Already up to date") {
         format!("{line} (your changes were stashed and put back)")
     } else {
         line.to_string()
