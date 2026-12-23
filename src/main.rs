@@ -3019,9 +3019,10 @@ mod tests {
         let mut other = serve("47411", &outside);
         let mut mine = serve("47412", &project);
         let t0 = std::time::Instant::now();
-        while !(super::port_open(47411) && super::port_open(47412)) && t0.elapsed() < std::time::Duration::from_secs(10) {
+        while !(super::port_open(47411) && super::port_open(47412)) && t0.elapsed() < std::time::Duration::from_secs(60) {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
+        assert!(super::port_open(47411) && super::port_open(47412), "test servers did not come up (slow on loaded CI runners)");
         let (tx, rx) = std::sync::mpsc::channel();
         super::stop_processes(&[], &[47411, 47412], &[project.clone()], &tx);
         let note = rx.try_iter().find_map(|e| match e { super::Event::Note(n) => Some(n), _ => None });
