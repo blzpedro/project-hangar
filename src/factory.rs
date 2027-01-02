@@ -374,4 +374,12 @@ mod tests {
         assert_eq!(memory_used(vm, 1000), Some(0.5));
         assert_eq!(memory_used("nothing", 1000), None);
     }
+
+    /// The floor's title and legend, driven in Node (ui/factory.js has no other harness).
+    #[test]
+    fn floor_legend_follows_the_selected_line() {
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/factory_legend.js");
+        let out = std::process::Command::new("node").arg(script).output().expect("node is needed for this test");
+        assert!(out.status.success() && out.stdout.starts_with(b"ok"), "{}", String::from_utf8_lossy(&out.stderr));
+    }
 }

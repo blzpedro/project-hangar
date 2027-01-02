@@ -92,6 +92,11 @@ const zoomBar = h("div", { class: "fx-zoom" },
   h("button", { type: "button", onclick: () => { userMoved = false; fit(); draw(); } }, "Fit"));
 const banner = h("div", { class: "fx-banner", role: "status", hidden: true });
 const empty = h("div", { class: "fx-empty", hidden: true });
+// Title and legend over the floor: which project is selected, and each one's icon.
+const legendTitle = h("h2");
+const legendList = h("ul");
+const legend = h("div", { class: "fx-legend", hidden: true }, legendTitle, legendList);
+const hud = h("div", { class: "fx-hud" }, banner, legend);
 const panelTitle = h("b");
 const panelBack = h("button", { type: "button", onclick: () => { sel = null; update(); } }, "‹ Needs you");
 const panelBody = h("div", { class: "fx-pbody" });
@@ -99,7 +104,7 @@ const panel = h("aside", { class: "fx-panel", hidden: true, "aria-label": "Facto
   h("div", { class: "fx-phead" }, panelTitle, panelBack,
     h("button", { type: "button", "aria-label": "Close", onclick: () => closePanel() }, "×")),
   panelBody);
-const stage = h("div", { class: "fx-stage" }, canvas, over, tip, zoomBar, banner, empty, panel);
+const stage = h("div", { class: "fx-stage" }, canvas, over, tip, zoomBar, hud, empty, panel);
 const appEl = h("div", { class: "app fx-app" },
   h("header", { class: "top" }, h("div", { class: "brand" }, h("h1", null, "Factory"), pill), h("span", { class: "grow" }), newBtn),
   stage);
@@ -182,6 +187,7 @@ function update() {
   if (!n) panelClosed = false;
   pill.hidden = !n; pill.textContent = n + (n === 1 ? " needs you" : " need you");
   updateSide();
+  updateLegend();
   updateBanner();
   updatePanel();
   updateFloor();
@@ -222,6 +228,13 @@ function updateSide() {
     h("div", { class: "sb-title" }, h("span", null, "History")),
     history.length ? history.map(p => pieceRow(p)) : h("div", { class: "fx-none" }, "Nothing finished yet"));
   side.scrollTop = top;
+}
+function updateLegend() {
+  if (!changed("legend", [data.lines, lineFilter])) return;
+  legend.hidden = !data.lines.length;
+  legendTitle.textContent = legendTitle.title = lineFilter || "All lines";
+  replace(legendList, data.lines.map(line => h("li", { class: !lineFilter ? null : line === lineFilter ? "on" : "off", title: line },
+    h("span", { class: "fx-mark", mark: lineColor(line) }, initials(line)), h("span", null, line))));
 }
 function pieceRow(p) {
   return h("button", { type: "button", class: "fx-hist" + (sel === p.id ? " active" : ""), title: `${p.title} · ${STATE_TEXT[p.state] || p.state}`, onclick: () => select(p.id) },
@@ -887,7 +900,7 @@ function resize() {
 function toList() {
   listMode = true;
   stopLoop();
-  for (const e of [canvas, over, tip, zoomBar]) e.remove();
+  for (const e of [canvas, over, tip, zoomBar, legend]) e.remove();
   stage.prepend(h("div", { class: "fx-list" }));
   sigs.delete("list");
 }

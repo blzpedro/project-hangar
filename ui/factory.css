@@ -57,7 +57,19 @@ html[data-theme="light"] .fx-stage { background: #e9eaee; }
 .fx-zoom { position: absolute; left: 14px; bottom: 14px; display: flex; gap: 4px; }
 .fx-zoom button { height: 28px; min-width: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); }
 .fx-zoom button:hover { background: var(--hover); }
-.fx-banner { position: absolute; left: 12px; top: 12px; z-index: 2; max-width: min(520px, calc(100% - 24px)); padding: 7px 12px; border-radius: 8px; border: 1px solid var(--fx-you); background: var(--panel); font-size: 12.5px; overflow-wrap: anywhere; max-height: 30%; overflow: auto; }
+/* Top left: the banner, then the selected project and the legend. */
+.fx-hud { position: absolute; left: 12px; top: 12px; bottom: 54px; right: 12px; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
+.fx-hud > * { pointer-events: auto; }
+.fx-legend { display: flex; flex-direction: column; gap: 7px; min-height: 0; max-width: min(220px, 100%); max-height: 50%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 90%, transparent); }
+.fx-legend[hidden] { display: none; }
+.fx-legend h2 { flex: none; margin: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-legend ul { min-height: 0; overflow: auto; margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.fx-legend li { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--dim); }
+.fx-legend li > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-legend li.on { color: var(--ink); font-weight: 650; }
+.fx-legend li.off { opacity: .45; }
+.fx-legend .fx-mark { flex: none; width: 20px; height: 20px; border-radius: 6px; font-size: 9.5px; }
+.fx-banner { flex: none; max-width: min(520px, 100%); padding: 7px 12px; border-radius: 8px; border: 1px solid var(--fx-you); background: var(--panel); font-size: 12.5px; overflow-wrap: anywhere; max-height: 30%; overflow: auto; }
 .fx-banner[hidden], .fx-empty[hidden] { display: none; }
 .fx-empty { position: absolute; left: 50%; top: 12%; translate: -50% 0; z-index: 1; display: grid; justify-items: center; gap: 10px; padding: 16px 22px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); text-align: center; white-space: nowrap; }
 .fx-empty b { font-size: 14px; }
