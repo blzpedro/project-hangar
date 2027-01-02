@@ -208,6 +208,7 @@ If the T3 Code CLI is installed and you have workflow files in `~/.t3/workflows/
 
 - It needs T3 Code open with Workflows (Labs) enabled. Hangar only calls the `t3` command; it stores no token.
 - Each file is one *line*, named after its workflow. A new request starts it with the input `{"key", "title", "request"}`.
+- `~/.t3/workflows/hangar-lines.json` can name or hide lines, and `threads.projects` (project id to name) lists the projects whose conversations in progress are shown beside the floor, outside the line.
 - The stations follow the run's tags: `plan`, `code`, `review`, `pr`/`ci`, `ready`.
 
 ## Keyboard

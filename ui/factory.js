@@ -137,7 +137,7 @@ async function poll() {
     const was = available;
     available = !!s.available;
     if (available) {
-      data = { ...s, lines: s.lines || [], names: s.names || {}, pending: s.pending || [], pieces: s.pieces || [], questions: s.questions || [], quota: s.quota || [], machine: s.machine || {} };
+      data = { ...s, lines: s.lines || [], names: s.names || {}, pending: s.pending || [], chats: s.chats || [], pieces: s.pieces || [], questions: s.questions || [], quota: s.quota || [], machine: s.machine || {} };
     }
     if (was !== available) applyArea(); else if (area === "factory" && available) update(); else updateBadge();
     if (visible()) refreshDetail();
@@ -205,7 +205,7 @@ function updateBanner() {
 function updateSide() {
   const qs = questions();
   const history = pieces().filter(p => (p.state === "off" || p.state === "done") && (!lineFilter || p.line === lineFilter)).slice(0, 40);
-  if (!changed("side", [data.lines, data.names, data.pending, lineFilter, sel, qs.map(q => lineOf(q.run)), history.map(p => [p.id, p.title, p.state])])) return;
+  if (!changed("side", [data.lines, data.names, data.pending, data.chats.map(c => [c.id, c.title, c.state]), lineFilter, sel, qs.map(q => lineOf(q.run)), history.map(p => [p.id, p.title, p.state])])) return;
   const lineBtn = (line) => {
     const n = qs.filter(q => !line || lineOf(q.run) === line).length;
     return h("div", { class: "projwrap" }, h("button", {
@@ -220,6 +220,10 @@ function updateSide() {
   replace(side,
     h("div", { class: "sb-title" }, h("span", null, "Projects")),
     data.lines.length ? [lineBtn(null), data.lines.map(lineBtn)] : h("div", { class: "fx-none" }, "No lines yet"),
+    h("div", { class: "sb-title" }, h("span", null, "Conversations · outside the line")),
+    data.chats.length ? data.chats.map(c => h(c.url ? "a" : "div", { class: "fx-chat" + (c.state === "you" ? " you" : ""), href: c.url, target: c.url ? "_blank" : null, rel: "noreferrer", title: c.title },
+      h("b", null, c.title), h("small", null, c.project + " · " + (c.state === "you" ? "waiting for you" : "working"))))
+      : h("div", { class: "fx-none" }, "None in progress"),
     data.pending.length ? [h("div", { class: "sb-title" }, h("span", null, "Needs setup")),
       data.pending.map(p => h("div", { class: "fx-pending" }, h("b", null, p.name), h("small", null, p.needs)))] : null,
     h("div", { class: "sb-title" }, h("span", null, "History")),

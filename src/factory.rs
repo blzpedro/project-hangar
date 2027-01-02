@@ -106,7 +106,8 @@ fn piece(run: &Value, asking: bool, queued: bool) -> Value {
     };
     let state = match status {
         "stopped" | "cancelled" | "skipped" => "off",
-        "completed" if pr.is_some() => "done",
+        // A line with no remote ends on a local branch: ready, with no pull request.
+        "completed" if pr.is_some() || has("ready") => "done",
         "completed" => "off",
         _ if asking => "you",
         "paused" => "bad",
@@ -147,6 +148,38 @@ fn quota(usage: &Value) -> Value {
         .collect()
 }
 
+/// A T3 conversation someone is in the middle of, outside any line.
+fn chat(t: &Value, project: &str) -> Option<Value> {
+    let asking = t["waitingForInput"] == true;
+    let busy = ["running", "starting", "queued", "waiting", "preparing"].contains(&text(&t["status"]))
+        || t["pendingBackgroundTasks"].as_array().is_some_and(|a| !a.is_empty());
+    // Workflow threads already show as pieces.
+    let hidden = t["archived"] == true || t["settled"] == true || text(&t["threadId"]).starts_with("workflow:");
+    (!hidden && (asking || busy)).then(|| json!({
+        "id": t["threadId"], "title": t["title"], "project": project,
+        "state": if asking { "you" } else { "work" }, "updatedAt": t["updatedAt"],
+        "url": t["link"].as_str().filter(|u| u.starts_with("https://")),
+    }))
+}
+
+/// Ongoing conversations of the projects named in `hangar-lines.json` under `threads.projects`.
+fn chats(info: &Value) -> Vec<Value> {
+    let projects: Vec<(String, String)> = info["threads"]["projects"].as_object().into_iter().flatten()
+        .filter(|(id, _)| id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') && !id.starts_with('-'))
+        .map(|(id, name)| (id.clone(), text(name).to_string())).collect();
+    // One `t3` call per project, side by side.
+    let found: Vec<Value> = std::thread::scope(|scope| {
+        let calls: Vec<_> = projects.iter().map(|(id, name)| scope.spawn(move || {
+            let list = t3_json(&["thread", "list", "--project", id, "--json"]).unwrap_or(Value::Null);
+            list.as_array().into_iter().flatten().filter_map(|t| chat(t, name)).collect::<Vec<_>>()
+        })).collect();
+        calls.into_iter().flat_map(|c| c.join().unwrap_or_default()).collect()
+    });
+    let mut found = found;
+    found.sort_by(|a, b| text(&b["updatedAt"]).cmp(text(&a["updatedAt"])));
+    found
+}
+
 /// Memory in use, from `vm_stat`: what is wired, active or held by the compressor.
 fn memory_used(vm_stat: &str, total: u64) -> Option<f64> {
     let page: u64 = vm_stat.split("page size of ").nth(1)?.split_whitespace().next()?.parse().ok()?;
@@ -185,6 +218,7 @@ fn cached(slot: &Mutex<Option<(Instant, Value)>>, age: Duration, make: impl FnOn
 }
 
 static STATE: Mutex<Option<(Instant, Value)>> = Mutex::new(None);
+static CHATS: Mutex<Option<(Instant, Value)>> = Mutex::new(None);
 static QUOTA: Mutex<Option<(Instant, Value)>> = Mutex::new(None);
 
 fn forget_state() {
@@ -196,10 +230,11 @@ fn read_state() -> Value {
     let available = t3().is_some() && !lines.is_empty();
     let mut state = json!({
         "available": available, "error": null, "readAt": now(), "lines": &lines, "names": names, "pending": pending,
-        "pieces": [], "questions": [], "quota": [], "machine": { "memory": null, "cpu": null, "disk": null },
+        "pieces": [], "chats": [], "questions": [], "quota": [], "machine": { "memory": null, "cpu": null, "disk": null },
     });
     if !available { return state; }
     state["machine"] = machine();
+    state["chats"] = cached(&CHATS, Duration::from_secs(15), || Some(chats(&line_info()).into()));
     let quota = cached(&QUOTA, Duration::from_secs(60), || t3_json(&["usage", "limits"]).ok().map(|u| quota(&u)));
     if !quota.is_null() { state["quota"] = quota; }
     let read = || -> Result<(Value, Value), String> {
@@ -370,6 +405,20 @@ mod tests {
         assert_eq!(lines, ["a", "c"]);
         assert_eq!(names, json!({ "a": "Alpha" }));
         assert_eq!(pending, [json!({ "name": "Beta", "needs": "CI" })]);
+    }
+
+    #[test]
+    fn shows_only_conversations_in_progress() {
+        let t = |id: &str, status: &str, asking: bool| json!({ "threadId": id, "status": status, "waitingForInput": asking, "title": "T" });
+        assert_eq!(chat(&t("a", "running", false), "P").unwrap()["state"], "work");
+        assert_eq!(chat(&t("a", "idle", true), "P").unwrap()["state"], "you");
+        assert!(chat(&t("a", "idle", false), "P").is_none());
+        assert!(chat(&t("workflow:x", "running", false), "P").is_none());
+    }
+
+    #[test]
+    fn a_line_without_a_remote_still_ends_ready() {
+        assert_eq!(piece(&a_run("completed", &["ready"], None), false, false)["state"], "done");
     }
 
     #[test]
