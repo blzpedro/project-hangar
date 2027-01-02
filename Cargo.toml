@@ -1,7 +1,7 @@
 [package]
 license = "MIT"
 name = "devpanel"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Project Hangar: one window to run, watch and switch environments of local dev stacks"
 

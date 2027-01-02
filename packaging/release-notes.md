@@ -1,11 +1,8 @@
 ## What's new
 
-- **Shared ports:** when two projects use the same port, only the one actually serving it shows as running. The other shows **Port in use**; hover it to see who holds the port.
-- **Select all / Select none:** choose which services Start stack runs in one click, with a count of how many are included.
-- **Pull with uncommitted changes:** your changes are stashed before the pull and put back afterwards. If they conflict, or git refuses the pull, the activity note says why.
-- **Import skips git worktrees:** linked worktrees and `copilot-worktrees` folders are no longer proposed as duplicate services.
-- **Import reads `next dev -p`:** the port of a Next.js app set with `-p` is now detected.
-- **Fix:** a malformed `%` escape before a non-ASCII character is kept as text instead of crashing.
+- **Updates from inside the app:** Project Hangar checks for a newer release when it opens and once a day. On macOS, **Update** downloads it, verifies its signature, replaces the app and reopens it. On Windows it shows a notice with the download link.
+- **Settings → About:** check now, or turn the automatic check off.
+- **Coming from 0.2.0 or older:** install this version by hand, once. The button works from the next release on.
 
 ## Downloads
 
