@@ -178,6 +178,14 @@ To print a proposal from the terminal:
 ./target/release/devpanel --detect ~/code/my-project
 ```
 
+## Factory (experimental)
+
+If the T3 Code CLI is installed and you have workflow files in `~/.t3/workflows/`, a **Servers | Factory** switcher appears above the sidebar. Factory shows each workflow run as a piece on an isometric floor, the questions waiting for you, account quota and this machine's load. From there you can answer a question, start a new request or cancel a run.
+
+- It needs T3 Code open with Workflows (Labs) enabled. Hangar only calls the `t3` command; it stores no token.
+- Each file is one *line*, named after its workflow. A new request starts it with the input `{"key", "title", "request"}`.
+- The stations follow the run's tags: `plan`, `code`, `review`, `pr`/`ci`, `ready`.
+
 ## Keyboard
 
 | Keys | Action |

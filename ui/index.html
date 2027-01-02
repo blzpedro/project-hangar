@@ -856,6 +856,7 @@
   /* Windows has its own title bar: no room needed for traffic lights. */
   .os-win .sb-top { height: 8px; }
 </style>
+<link rel="stylesheet" href="/factory.css" />
 </head>
 <body>
   <div class="shell">
@@ -3227,5 +3228,6 @@ document.getElementById("modal-files").onclick = (e) => {
 })();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 </script>
+<script src="/factory.js"></script>
 </body>
 </html>
