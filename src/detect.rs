@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 const SKIP_DIRS: &[&str] = &[
     "node_modules", ".git", "dist", "build", "out", "bin", "obj", "target", ".angular",
     ".next", ".nuxt", "vendor", "coverage", ".venv", "venv", "__pycache__", ".idea", ".vscode",
+    "copilot-worktrees",
 ];
 const MAX_DEPTH: usize = 7; // .NET solutions nest deep (src/backend/api/src/Presentation/X)
 
@@ -109,9 +110,20 @@ fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<ProposedService>) {
             let n = n.to_string_lossy();
             !n.starts_with('.') && !SKIP_DIRS.contains(&n.as_ref())
         }))
+        .filter(|p| !is_linked_worktree(p))
         .collect();
     subdirs.sort();
     for sub in subdirs { walk(root, &sub, depth + 1, out); }
+}
+
+/// A linked git worktree: a second checkout of a repo, so its services are
+/// duplicates. Its `.git` is a file pointing at `<repo>/.git/worktrees/<name>`;
+/// a submodule's points under `.git/modules/`.
+fn is_linked_worktree(dir: &Path) -> bool {
+    let Some(text) = read(&dir.join(".git")) else { return false }; // a folder: a plain repo
+    let Some(target) = text.strip_prefix("gitdir:") else { return false };
+    let mut up = Path::new(target.trim()).ancestors().skip(1).map(|p| p.file_name());
+    matches!((up.next(), up.next()), (Some(Some(a)), Some(Some(b))) if a == "worktrees" && b == ".git")
 }
 
 /// File text without a UTF-8 BOM (Visual Studio writes one; JSON parsers refuse it).
@@ -295,6 +307,27 @@ mod tests {
         assert_eq!((api.port, api.ready.as_deref()), (Some(5133), None));
         assert!(api.command.ends_with("dotnet run --launch-profile http"));
         assert_eq!(p.services.len(), 3, "node_modules is not scanned: {:?}", p.services);
+        std::fs::remove_dir_all(&ws).ok();
+    }
+
+    #[test]
+    fn skips_worktrees_but_keeps_submodules() {
+        let ws = std::env::temp_dir().join(format!("devpanel-detect-wt-{}", std::process::id()));
+        let root = ws.join("shop");
+        let _ = std::fs::remove_dir_all(&ws);
+        let app = r#"{"scripts":{"dev":"vite"}}"#;
+        for dir in ["web", "copilot-worktrees/fix/web", "linked/web", "lib", "nested"] {
+            write(&root, &format!("{dir}/package.json"), app);
+        }
+        write(&root, "linked/.git", "gitdir: /repos/shop/.git/worktrees/linked\n");
+        write(&root, "lib/.git", "gitdir: ../.git/modules/lib\n");
+        // A submodule checked out inside a worktree is still a submodule.
+        write(&root, "nested/.git", "gitdir: /repos/shop/.git/worktrees/x/modules/nested\n");
+
+        let dirs = |folder: &Path| detect(folder, &ws).unwrap().services.into_iter().map(|s| s.dir).collect::<Vec<_>>();
+        assert_eq!(dirs(&root), ["lib", "nested", "web"]);
+        // Importing a worktree itself still finds its services.
+        assert_eq!(dirs(&root.join("linked")), ["web"]);
         std::fs::remove_dir_all(&ws).ok();
     }
 
