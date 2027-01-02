@@ -1,1 +1,1 @@
-PLACEHOLDER-NOT-A-KEY: replace this whole line with the release public key (ssh-ed25519 AAAA...). Until then the updater refuses every update.
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKuqLo+paTFy2ByI0u6RnMnY1MrFTXcRQXVExy1FU4Fe project-hangar-release

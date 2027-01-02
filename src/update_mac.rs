@@ -288,7 +288,10 @@ mod tests {
         check_digest(&file, release("1.0.0", &file).digest.as_deref()).unwrap();
     }
 
+    // Ignored by default: mounting an image can set off installer prompts from
+    // other apps on a developer's Mac. CI runs it (see ci.yml).
     #[test]
+    #[ignore = "mounts a disk image; run in CI"]
     fn installs_a_signed_image_and_refuses_the_rest() {
         let t = Temp::new();
         let (secret, public) = key(&t.0, "release");

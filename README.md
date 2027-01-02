@@ -218,6 +218,7 @@ You can drag projects or group headers to reorder them, and drag the sidebar edg
 
 ```bash
 cargo test --release     # unit + end-to-end tests (spawn real processes)
+# one macOS test mounts a disk image and is ignored by default; CI runs it
 cargo build --release    # just the binary, target/release/devpanel
 ./make-icon.sh           # rebuild assets/AppIcon.icns from assets/AppIcon.png
 ```
