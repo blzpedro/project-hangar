@@ -176,7 +176,7 @@ fn read_state() -> Value {
     let lines = lines();
     let available = t3().is_some() && !lines.is_empty();
     let mut state = json!({
-        "available": available, "error": null, "readAt": now(), "lines": lines,
+        "available": available, "error": null, "readAt": now(), "lines": &lines,
         "pieces": [], "questions": [], "quota": [], "machine": { "memory": null, "cpu": null, "disk": null },
     });
     if !available { return state; }
@@ -189,7 +189,9 @@ fn read_state() -> Value {
     match read() {
         Err(e) => state["error"] = e.into(),
         Ok((list, questions)) => {
-            let runs = list.as_array().cloned().unwrap_or_default();
+            // A run whose workflow file is gone can't be driven from here any more.
+            let runs: Vec<Value> = list.as_array().into_iter().flatten()
+                .filter(|r| lines.iter().any(|l| r["workflow"] == l.as_str())).cloned().collect();
             let asked = questions.as_array().cloned().unwrap_or_default();
             state["pieces"] = runs.iter().map(|r| {
                 let asking = asked.iter().any(|q| q["runId"] == r["runId"]);
