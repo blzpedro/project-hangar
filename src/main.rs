@@ -1,6 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod detect;
-mod factory;
 mod model;
 #[cfg(target_os = "macos")]
 mod notify;
@@ -723,20 +722,6 @@ fn handle(request: &wry::http::Request<Vec<u8>>, app: &App, proxy: &Proxy) -> Re
     let query = request.uri().query().unwrap_or("");
     if std::env::var_os("HANGAR_DEBUG").is_some() {
         eprintln!("{method} {route}");
-    }
-
-    // The Factory area needs no project either.
-    if method == "GET" && route == "/factory.js" {
-        return respond(200, "text/javascript; charset=utf-8", include_str!("../ui/factory.js").as_bytes());
-    }
-    if method == "GET" && route == "/factory.css" {
-        return respond(200, "text/css; charset=utf-8", include_str!("../ui/factory.css").as_bytes());
-    }
-    if route.starts_with("/api/factory/") {
-        return match factory::route(method, route, &q(query, "id"), request.body()) {
-            Some(json) => respond(200, "application/json", json.into_bytes()),
-            None => respond(404, "text/plain", &b"nope"[..]),
-        };
     }
 
     // Workspace-level routes (no project needed).
