@@ -291,7 +291,7 @@ fn start(body: &Value) -> Result<Value, String> {
     let key = key(title, SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
     let input = json!({ "key": key, "title": title, "request": request }).to_string();
     let started = t3_json(&["workflow", "start", line, "--input", &input, "--key", &key, "--json"])?;
-    Ok(json!({ "ok": true, "id": started["runId"] }))
+    Ok(json!({ "ok": true, "id": started["run"]["runId"] }))
 }
 
 fn cancel(body: &Value) -> Result<Value, String> {
