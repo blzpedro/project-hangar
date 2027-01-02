@@ -1116,7 +1116,7 @@ fn urldecode(s: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(v) = u8::from_str_radix(&b[i + 1..i + 3], 16) {
+            if let Some(Ok(v)) = b.get(i + 1..i + 3).map(|h| u8::from_str_radix(h, 16)) {
                 out.push(v);
                 i += 3;
                 continue;
@@ -2677,8 +2677,17 @@ fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_outcome, read_skip, SKIP_FILE};
+    use super::{build_outcome, read_skip, urldecode, SKIP_FILE};
     use crate::model::{Project, ProjectSpec, Stack};
+
+    /// A % before a multi-byte character stays as text instead of panicking.
+    #[test]
+    fn urldecode_keeps_percent_before_multibyte() {
+        for s in ["%é", "%€", "%aé"] {
+            assert_eq!(urldecode(s), s);
+        }
+        assert_eq!(urldecode("a+b%20c%C3%A9"), "a b cé");
+    }
 
     /// A project with a script-driven env around a stack, for Panel tests.
     fn test_project(root: std::path::PathBuf, stack: Stack) -> Project {
