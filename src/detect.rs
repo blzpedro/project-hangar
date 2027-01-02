@@ -173,14 +173,23 @@ fn port_in_script(script: &str) -> Option<u16> {
 /// `next dev -p 3001` or `-p3001`. Only what follows `next` in its own command:
 /// `-p` means other things to other tools. Next refuses `-p=3001`.
 fn next_short_port(script: &str) -> Option<u16> {
+    const QUOTES: [char; 2] = ['"', '\''];
+    let bare = |w: &'_ str| w.trim_matches(QUOTES).to_string();
+    // An odd number of quotes: a quoted command (concurrently's) starts or ends here.
+    let edge = |w: &str| w.matches(QUOTES).count() % 2 == 1;
+    let closes = |w: &str| edge(w) && w.ends_with(QUOTES);
     script.split(['&', '|', ';']).find_map(|command| {
-        let mut words = command.split_whitespace().map(|w| w.trim_matches(['"', '\'']));
-        words.find(|w| *w == "next" || w.ends_with("/next"))?;
+        let mut words = command.split_whitespace();
+        let next = words.find(|w| { let w = bare(w); w == "next" || w.ends_with("/next") })?;
+        if closes(next) { return None; }
         while let Some(word) = words.next() {
-            if let Some(attached) = word.strip_prefix("-p") {
-                let value = if attached.is_empty() { words.next()? } else { attached };
-                return value.parse().ok();
+            if edge(word) && !closes(word) { break; }
+            if let Some(attached) = bare(word).strip_prefix("-p") {
+                if !attached.is_empty() { return attached.parse().ok(); }
+                if closes(word) { break; }
+                return bare(words.next()?).parse().ok();
             }
+            if closes(word) { break; }
         }
         None
     })
@@ -337,12 +346,16 @@ mod tests {
     fn reads_the_short_port_flag_of_next_only() {
         for script in ["next dev -p 3001", "next dev -p3001", "next start -H 0.0.0.0 -p 3001",
             "mkdir -p tmp && next dev -p 3001", r#"concurrently "next dev -p 3001" "tsc -w""#,
-            "./node_modules/.bin/next dev -p 3001"]
+            "./node_modules/.bin/next dev -p 3001", r#"next dev -H "0.0.0.0" -p "3001""#,
+            "concurrently 'next dev -p3001' 'serve -p 5000'"]
         {
             assert_eq!(next_short_port(script), Some(3001), "{script}");
         }
         for script in ["next dev", "next dev -p=3001", "mkdir -p 2024 && next dev",
-            "next build && serve -p 5000", "tsc -p tsconfig.json"]
+            "next build && serve -p 5000", "tsc -p tsconfig.json",
+            r#"concurrently "next dev" "storybook dev -p 6006""#, r#"concurrently "next dev" "serve -p 5000""#,
+            "concurrently 'next dev' 'serve -p 5000'", r#"concurrently "next" "serve -p 5000""#,
+            r#"concurrently "npx next" "serve -p 5000""#, r#"concurrently "next dev " "serve -p 5000""#]
         {
             assert_eq!(next_short_port(script), None, "{script}");
         }
