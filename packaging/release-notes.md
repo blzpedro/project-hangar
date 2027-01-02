@@ -1,5 +1,6 @@
 ## What's new
 
+- **Factory (experimental):** a second area, next to Servers, that shows T3 Code workflow runs as pieces on an isometric floor, with the questions waiting for you, new requests, quota and this Mac's load. It appears when T3 Code is installed and you have workflow files in `~/.t3/workflows/`.
 - **Updates from inside the app:** Project Hangar checks for a newer release when it opens and once a day. On macOS, **Update** downloads it, verifies its signature, replaces the app and reopens it. On Windows it shows a notice with the download link.
 - **Settings → About:** check now, or turn the automatic check off.
 - **Coming from 0.2.0 or older:** install this version by hand, once. The button works from the next release on.
