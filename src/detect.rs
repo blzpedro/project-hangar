@@ -154,6 +154,7 @@ fn node_service(dir: &Path, rel: &str) -> Option<ProposedService> {
         else if has_dep("react-scripts") { ("react", 3000) }
         else { ("node", 3000) };
     let port = port_in_script(script_text)
+        .or_else(|| next_short_port(script_text))
         .or_else(|| vite_port(dir))
         .or_else(|| angular_port(dir))
         .unwrap_or(default_port);
@@ -179,6 +180,31 @@ fn node_service(dir: &Path, rel: &str) -> Option<ProposedService> {
 fn port_in_script(script: &str) -> Option<u16> {
     let i = script.find("--port")?;
     script[i + 6..].trim_start_matches(['=', ' ']).chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()
+}
+
+/// `next dev -p 3001` or `-p3001`. Only what follows `next` in its own command:
+/// `-p` means other things to other tools. Next refuses `-p=3001`.
+fn next_short_port(script: &str) -> Option<u16> {
+    const QUOTES: [char; 2] = ['"', '\''];
+    let bare = |w: &'_ str| w.trim_matches(QUOTES).to_string();
+    // An odd number of quotes: a quoted command (concurrently's) starts or ends here.
+    let edge = |w: &str| w.matches(QUOTES).count() % 2 == 1;
+    let closes = |w: &str| edge(w) && w.ends_with(QUOTES);
+    script.split(['&', '|', ';']).find_map(|command| {
+        let mut words = command.split_whitespace();
+        let next = words.find(|w| { let w = bare(w); w == "next" || w.ends_with("/next") })?;
+        if closes(next) { return None; }
+        while let Some(word) = words.next() {
+            if edge(word) && !closes(word) { break; }
+            if let Some(attached) = bare(word).strip_prefix("-p") {
+                if !attached.is_empty() { return attached.parse().ok(); }
+                if closes(word) { break; }
+                return bare(words.next()?).parse().ok();
+            }
+            if closes(word) { break; }
+        }
+        None
+    })
 }
 
 /// The number after `key` used as a whole word ("port: 3001", "\"port\": 4200"),
@@ -347,6 +373,31 @@ mod tests {
         assert_eq!(number_after("const reportPort = 1; port = 8080", "port"), Some(8080));
         assert_eq!(number_after(r#""options": { "port": 4300 }"#, "\"port\""), Some(4300));
         assert_eq!(number_after("portal: 1", "port"), None);
+    }
+
+    #[test]
+    fn reads_the_short_port_flag_of_next_only() {
+        for script in ["next dev -p 3001", "next dev -p3001", "next start -H 0.0.0.0 -p 3001",
+            "mkdir -p tmp && next dev -p 3001", r#"concurrently "next dev -p 3001" "tsc -w""#,
+            "./node_modules/.bin/next dev -p 3001", r#"next dev -H "0.0.0.0" -p "3001""#,
+            "concurrently 'next dev -p3001' 'serve -p 5000'"]
+        {
+            assert_eq!(next_short_port(script), Some(3001), "{script}");
+        }
+        for script in ["next dev", "next dev -p=3001", "mkdir -p 2024 && next dev",
+            "next build && serve -p 5000", "tsc -p tsconfig.json",
+            r#"concurrently "next dev" "storybook dev -p 6006""#, r#"concurrently "next dev" "serve -p 5000""#,
+            "concurrently 'next dev' 'serve -p 5000'", r#"concurrently "next" "serve -p 5000""#,
+            r#"concurrently "npx next" "serve -p 5000""#, r#"concurrently "next dev " "serve -p 5000""#]
+        {
+            assert_eq!(next_short_port(script), None, "{script}");
+        }
+
+        let dir = std::env::temp_dir().join(format!("devpanel-detect-next-{}", std::process::id()));
+        write(&dir, "package.json", r#"{"scripts":{"dev":"next dev -p 3001"},"dependencies":{"next":"16"}}"#);
+        let p = detect(&dir, Path::new("/nonexistent-ws")).unwrap();
+        assert_eq!(p.services[0].port, Some(3001));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
