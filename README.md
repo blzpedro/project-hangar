@@ -37,6 +37,30 @@ Newer versions are on the [latest release](https://github.com/blzpedro/project-h
 - **macOS:** try to open the app, then choose **Open Anyway** in System Settings → Privacy & Security.
 - **Windows:** in the SmartScreen dialog, choose **More info → Run anyway**.
 
+## Updates
+
+On launch and once a day the app asks GitHub for the latest release (turn it off in Project Hangar settings → About, which also has **Check now**). On macOS, **Update** downloads the image, checks its sha256 digest and its signature, replaces the app and reopens it, asking first if servers are running. On Windows the app only links to the release page; it does not verify the installer.
+
+Only signed releases are offered, and a build without the release key in [assets/release-key.pub](assets/release-key.pub) refuses every update.
+
+### Signing releases (maintainer)
+
+Once, create the key pair (with a passphrase), then put the public key line in `assets/release-key.pub` and commit it **before** the first release that has the updater:
+
+```bash
+mkdir -p ~/.config/project-hangar
+ssh-keygen -t ed25519 -f ~/.config/project-hangar/release-key
+cp ~/.config/project-hangar/release-key.pub assets/release-key.pub
+```
+
+After the release workflow publishes a tag, sign it from your Mac, with `gh` logged into an account that can write to the repository:
+
+```bash
+./packaging/sign-release.sh v1.2.3
+```
+
+Only sign a release you started yourself: the signature is what protects users if the GitHub account is compromised. Keep the key and its passphrase safe; installed apps accept no other key.
+
 ## Build and run
 
 ```bash

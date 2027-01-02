@@ -12,6 +12,9 @@ mod proc;
 mod quit_hook;
 #[cfg(target_os = "macos")]
 mod titlebar;
+mod update;
+#[cfg(target_os = "macos")]
+mod update_mac;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -478,6 +481,7 @@ fn main() {
         .expect("webview");
 
     notify::setup();
+    update::schedule(|| settings().check_updates);
 
     #[cfg(target_os = "macos")]
     let (menu, quit_id) = {
@@ -554,6 +558,10 @@ fn main() {
             // Last chance (a quit the hook allowed, or a crash-free exit): never
             // leave dev servers orphaned in their own process groups.
             TaoEvent::LoopDestroyed => {
+                update::quitting();
+                // Downloaded but never confirmed: don't leave it next to the app.
+                #[cfg(target_os = "macos")]
+                if let Some(staged) = update::state().staged.take() { staged.discard(); }
                 for p in on_exit.list() { p.lock().unwrap().shutdown(); }
             }
             _ => {}
@@ -720,6 +728,9 @@ fn handle(request: &wry::http::Request<Vec<u8>>, app: &App, proxy: &Proxy) -> Re
     if route.starts_with("/api/workspace/") {
         return workspace_route(method, route, query, request.body(), app);
     }
+    if route.starts_with("/api/update/") {
+        return update_route(method, route, query, app, proxy);
+    }
     // Every API call names its project; the first one is the default.
     let panels = app.list();
     let wanted = q(query, "project");
@@ -821,6 +832,88 @@ fn handle(request: &wry::http::Request<Vec<u8>>, app: &App, proxy: &Proxy) -> Re
         return respond(204, "text/plain", &b""[..]);
     }
     respond(404, "text/plain", &b"nope"[..])
+}
+
+/// Check for, download and install a new version. Answers JSON {"ok":…}.
+fn update_route(method: &str, route: &str, query: &str, app: &App, proxy: &Proxy) -> Reply {
+    let reply = |v: serde_json::Value| respond(200, "application/json", v.to_string().into_bytes());
+    match (method, route) {
+        ("GET", "/api/update/status") => reply(update::status()),
+        ("POST", "/api/update/check") => {
+            update::check(true);
+            reply(update::status())
+        }
+        // Opens the release (or its download) in the browser.
+        ("POST", "/api/update/open") => {
+            let link = update::status()["offer"]["link"].as_str().map(str::to_string);
+            if let Some(link) = link { open_external(&link); }
+            reply(serde_json::json!({ "ok": true }))
+        }
+        #[cfg(target_os = "macos")]
+        ("POST", "/api/update/download") => reply(match download_update() {
+            Ok(()) => serde_json::json!({ "ok": true, "live": all_live(&app.list()) }),
+            Err(e) => serde_json::json!({ "ok": false, "error": e }),
+        }),
+        // stop=1: the user agreed to stop the running servers.
+        #[cfg(target_os = "macos")]
+        ("POST", "/api/update/install") => reply(match install_update(app, q(query, "stop") == "1") {
+            Ok(live) if live.is_empty() => {
+                let _ = proxy.send_event(UserEvent::Quit);
+                serde_json::json!({ "ok": true })
+            }
+            Ok(live) => serde_json::json!({ "ok": false, "live": live }),
+            Err(e) => serde_json::json!({ "ok": false, "error": e }),
+        }),
+        #[cfg(target_os = "macos")]
+        ("POST", "/api/update/cancel") => {
+            if let Some(staged) = update::state().staged.take() { staged.discard(); }
+            reply(serde_json::json!({ "ok": true }))
+        }
+        _ => {
+            let _ = (query, app, proxy);
+            respond(404, "text/plain", &b"nope"[..])
+        }
+    }
+}
+
+/// Downloads and verifies the offered release; the running app is not touched.
+#[cfg(target_os = "macos")]
+fn download_update() -> Result<(), String> {
+    let (release, old) = {
+        let mut st = update::state();
+        if st.busy { return Err("An update is already being downloaded.".into()); }
+        let release = st.offer.clone().ok_or("There is no update to install.")?;
+        st.busy = true;
+        (release, st.staged.take())
+    };
+    if let Some(old) = old { old.discard(); }
+    let staged = update_mac::running_bundle()
+        .and_then(|bundle| update_mac::stage(&release, &bundle, update::CURRENT, update::PUBLIC_KEY, &update::curl));
+    let mut st = update::state();
+    st.busy = false;
+    st.staged = Some(staged?);
+    Ok(())
+}
+
+/// Swaps the downloaded app in, then stops the servers, like a confirmed quit.
+/// Returns what is running if that still needs the user's yes. Until the swap
+/// has worked nothing is stopped.
+#[cfg(target_os = "macos")]
+fn install_update(app: &App, stop: bool) -> Result<Vec<String>, String> {
+    let panels = app.list();
+    let live = all_live(&panels);
+    if !stop && !live.is_empty() { return Ok(live); }
+    let staged = update::state().staged.take().ok_or("Download the update first.")?;
+    let swapped = update_mac::swap(&staged).and_then(|()| {
+        update_mac::reopen_after_exit(&staged, &app.workspace).inspect_err(|_| { let _ = update_mac::restore(&staged); })
+    });
+    if let Err(e) = swapped {
+        // A staging folder still holding the old app is its only copy: keep it.
+        if staged.bundle.exists() { staged.discard(); }
+        return Err(e);
+    }
+    for panel in &panels { panel.lock().unwrap().shutdown(); }
+    Ok(Vec::new())
 }
 
 /// Import / remove projects, pick a folder. Answers JSON {"ok":…}.
