@@ -1,0 +1,17 @@
+{
+  "tag_name": "v9.0.0",
+  "draft": false,
+  "prerelease": false,
+  "body": "## What's new\n\n<img src=x onerror=alert(1)> shown as text",
+  "assets": [
+    {
+      "name": "Project-Hangar-9.0.0-macOS.dmg",
+      "browser_download_url": "https://github.com/blzpedro/project-hangar/releases/download/v9.0.0/Project-Hangar-9.0.0-macOS.dmg",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "Project-Hangar-9.0.0-macOS.dmg.sig",
+      "browser_download_url": "https://github.com/blzpedro/project-hangar/releases/download/v9.0.0/Project-Hangar-9.0.0-macOS.dmg.sig"
+    }
+  ]
+}

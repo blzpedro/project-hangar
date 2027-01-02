@@ -47,7 +47,13 @@ pub struct AppSettings {
     pub accent: String,
     /// For "custom": "#rrggbb".
     pub accent_color: String,
+    /// Look for a new version on launch and once a day. Written to the file only
+    /// when off: older versions refuse settings they don't know.
+    #[serde(skip_serializing_if = "is_true")]
+    pub check_updates: bool,
 }
+
+fn is_true(on: &bool) -> bool { *on }
 
 /// Accent presets (the UI holds their colours).
 pub const ACCENTS: &[&str] = &["blue", "indigo", "violet", "rose", "orange", "graphite", "custom"];
@@ -63,6 +69,7 @@ impl Default for AppSettings {
             notifications: true,
             accent: "blue".into(),
             accent_color: String::new(),
+            check_updates: true,
         }
     }
 }

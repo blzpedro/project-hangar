@@ -18,6 +18,9 @@ jobs:
         with:
           node-version: 22
       - run: cargo test --release -- --test-threads=4
+      # Mounts disk images, so it is ignored by default and only runs here.
+      - if: runner.os == 'macOS'
+        run: cargo test --release installs_a_signed_image -- --ignored
       - run: cargo build --release
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4

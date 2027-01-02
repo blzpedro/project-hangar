@@ -325,6 +325,12 @@
   .sb-brand .bgear { margin-left: auto; color: var(--faint); flex: none; }
   .sb-brand:hover .bgear { color: var(--ink); }
   .sb-brand .hmark { width: 28px; height: 28px; flex: none; }
+  .upd-note { display: block; width: 100%; text-align: left; padding: 4px 6px; border-radius: 6px; font-size: 11.5px; color: var(--dim); }
+  .upd-note:hover { background: var(--hover); color: var(--ink); }
+  .upd-note[hidden] { display: none; }
+  .shell.mini .upd-note { text-align: center; font-size: 0; }
+  .shell.mini .upd-note::after { content: "↑"; font-size: 14px; }
+  .upd-notes { margin: 0; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; color: var(--dim); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
   .sb-brand .bt { display: grid; min-width: 0; line-height: 1.25; }
   .sb-brand b { font-size: 12.5px; font-weight: 650; letter-spacing: .01em; color: var(--ink); }
   .sb-brand small { font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
@@ -856,6 +862,7 @@
   /* Windows has its own title bar: no room needed for traffic lights. */
   .os-win .sb-top { height: 8px; }
 </style>
+<link rel="stylesheet" href="/factory.css" />
 </head>
 <body>
   <div class="shell">
@@ -863,7 +870,7 @@
     <div class="sb-top"></div>
     <div class="sb-title"><span>Projects</span><button type="button" class="sb-add" id="add-project" title="Park a project" aria-label="Park a project"><svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6.5 2v9M2 6.5h9"/></svg></button></div>
     <div id="projects"></div>
-    <div class="sb-foot"><button type="button" class="sb-brand" id="app-settings" title="Project Hangar settings (⌘,)"><svg class="hmark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d3278"/><path d="M7.5 25V14.2l7.6-4.1a2 2 0 0 1 1.8 0l7.6 4.1V25" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="11" y="13.6" width="10" height="2.8" rx="1" fill="#eef1f6"/><rect x="11" y="17.6" width="10" height="2.8" rx="1" fill="#eef1f6"/><rect x="11" y="21.6" width="10" height="2.8" rx="1" fill="#eef1f6"/><circle cx="12.9" cy="15" r=".95" fill="#2fbf5b"/><circle cx="12.9" cy="19" r=".95" fill="#f2a33a"/><circle cx="12.9" cy="23" r=".95" fill="#e5484d"/></svg><span class="bt"><b>Project Hangar</b><small id="hangar-stats">No projects parked</small></span><span class="bgear" id="app-gear"></span></button></div>
+    <div class="sb-foot"><button type="button" class="upd-note" id="upd-note" hidden></button><button type="button" class="sb-brand" id="app-settings" title="Project Hangar settings (⌘,)"><svg class="hmark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0d3278"/><path d="M7.5 25V14.2l7.6-4.1a2 2 0 0 1 1.8 0l7.6 4.1V25" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="11" y="13.6" width="10" height="2.8" rx="1" fill="#eef1f6"/><rect x="11" y="17.6" width="10" height="2.8" rx="1" fill="#eef1f6"/><rect x="11" y="21.6" width="10" height="2.8" rx="1" fill="#eef1f6"/><circle cx="12.9" cy="15" r=".95" fill="#2fbf5b"/><circle cx="12.9" cy="19" r=".95" fill="#f2a33a"/><circle cx="12.9" cy="23" r=".95" fill="#e5484d"/></svg><span class="bt"><b>Project Hangar</b><small id="hangar-stats">No projects parked</small></span><span class="bgear" id="app-gear"></span></button></div>
     <button type="button" class="sb-toggle" id="sb-toggle" title="Hide sidebar (⌃⌘S)" aria-label="Toggle sidebar" aria-pressed="false"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 2.2 3.4 5l2.8 2.8"/></svg></button>
     <div class="sb-resize" id="sb-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize · double-click to reset"></div>
   </nav>
@@ -2203,13 +2210,18 @@ document.getElementById("modal-filehead").onclick = (e) => {
 // Called by the app (evaluate_script) when the window is closed while servers run.
 const quitModal = document.getElementById("quit");
 const quitGo = document.getElementById("quit-go");
-window.devpanelConfirmQuit = (ids) => {
+// The same sheet confirms an update, which quits too.
+let quitForUpdate = false;
+window.devpanelConfirmQuit = (ids, forUpdate = false) => {
+  quitForUpdate = forUpdate;
+  const doing = forUpdate ? "Updating" : "Quitting";
+  document.getElementById("quit-title").textContent = forUpdate ? "Update and restart Project Hangar?" : "Quit Project Hangar?";
   document.getElementById("quit-msg").textContent = ids.length === 1
-    ? "1 dev server is still running. Quitting will stop it:"
-    : `${ids.length} dev servers are still running. Quitting will stop all of them:`;
+    ? `1 dev server is still running. ${doing} will stop it:`
+    : `${ids.length} dev servers are still running. ${doing} will stop all of them:`;
   document.getElementById("quit-list").innerHTML = ids.map(id => `<li>${esc(id)}</li>`).join("");
   quitGo.disabled = false;
-  quitGo.textContent = "Stop all and quit";
+  quitGo.textContent = forUpdate ? "Stop all and update" : "Stop all and quit";
   quitModal.hidden = false;
   document.body.classList.add("modal-open");
   document.getElementById("quit-cancel").focus();
@@ -2995,12 +3007,16 @@ function renderAppSettings() {
     html = `<div class="about">${document.querySelector("#app-settings .hmark").outerHTML}
       <h2>Project Hangar</h2><p>Version ${esc(info.version || "")}</p>
       <p>All your dev servers, up and under control, in one window.</p></div>
+      <h3>Updates</h3>
+      <label class="chk"><input type="checkbox" id="upd-auto"${d.checkUpdates !== false ? " checked" : ""}> Check for updates automatically</label>
+      <div id="upd-box" style="display:grid;gap:10px"></div>
       <h3>Workspace</h3>
       <div class="fld">Projects file<span class="ro">${esc(info.file || "")}</span></div>
       <p class="hint">${info.projects || 0} ${info.projects === 1 ? "project" : "projects"}. Projects, their settings and these app settings all live in this file.</p>
       <div class="row-actions"><button type="button" class="lnk" id="ws-reveal">Show in Finder</button><button type="button" class="lnk" id="ws-edit">Open in editor</button></div>`;
   }
   appMain.innerHTML = html;
+  renderUpdate();
 }
 document.getElementById("appset-nav").onclick = (e) => {
   const b = e.target.closest("button[data-tab]");
@@ -3019,7 +3035,10 @@ appMain.addEventListener("click", (e) => {
     appDraft[b.dataset.seg] = b.dataset.v;
     previewApp();
     renderAppSettings();
-  } else if (b.id === "ws-reveal") post("/api/workspace/reveal");
+  } else if (b.id === "upd-check") checkUpdate();
+  else if (b.id === "upd-go") startUpdate();
+  else if (b.id === "upd-link") post("/api/update/open");
+  else if (b.id === "ws-reveal") post("/api/workspace/reveal");
   else if (b.id === "ws-edit") post("/api/workspace/edit-file");
 });
 appMain.addEventListener("change", (e) => {
@@ -3027,6 +3046,7 @@ appMain.addEventListener("change", (e) => {
   if (el.name === "editor") { appDraft.editor = el.value; renderAppSettings(); }
   else if (el.id === "fetch-every") appDraft.fetchEveryMin = Number(el.value);
   else if (el.id === "notif-all") appDraft.notifications = el.checked;
+  else if (el.id === "upd-auto") appDraft.checkUpdates = el.checked;
 });
 function pickCustomAccent(el) {
   appDraft.accent = "custom"; appDraft.accentColor = el.value;
@@ -3067,15 +3087,82 @@ document.addEventListener("keydown", (e) => {
   if (modKey(e) && !e.shiftKey && !e.altKey && e.key === ",") { e.preventDefault(); openAppSettings(); }
 });
 loadAppSettings();
+// ── Updates ──────────────────────────────────────────────────────────────
+let upd = null;          // /api/update/status
+let updWorking = "";     // "Checking…", "Downloading…"
+let updError = "";
+function renderUpdate() {
+  const offer = upd && upd.offer;
+  const note = document.getElementById("upd-note");
+  note.hidden = !offer;
+  note.textContent = offer ? `Version ${offer.version} is available` : "";
+  note.title = note.textContent;
+  const box = document.getElementById("upd-box");
+  if (!box) return;
+  const busy = updWorking || (upd && upd.busy ? "Downloading…" : "");
+  box.innerHTML = `${offer ? `<div>Version ${esc(offer.version)} is available.</div><pre class="upd-notes"></pre>
+      ${offer.why ? `<p class="hint">${esc(offer.why)} Download it and replace the app by hand.</p>` : ""}` : ""}
+    <div class="row-actions">
+      ${offer && offer.canInstall ? `<button type="button" class="lnk" id="upd-go"${busy ? " disabled" : ""}>Update</button>` : ""}
+      ${offer && !offer.canInstall ? `<button type="button" class="lnk" id="upd-link">${offer.why ? "Download" : "Open release page"}</button>` : ""}
+      <button type="button" class="lnk" id="upd-check"${busy ? " disabled" : ""}>Check now</button>
+    </div>
+    <p class="hint" role="status">${esc(busy || updError || (upd && upd.message) || "")}</p>`;
+  // Release notes are remote text: never markup.
+  if (offer) box.querySelector(".upd-notes").textContent = offer.notes;
+}
+async function updCall(url, method = "POST") {
+  return (await fetch(url, { method })).json();
+}
+let updSeen = "";
+async function loadUpdate() {
+  try {
+    const next = await updCall("/api/update/status", "GET");
+    const text = JSON.stringify(next);
+    // Redraw only on news: a redraw resets the notes' scroll.
+    if (text !== updSeen) { updSeen = text; upd = next; renderUpdate(); }
+  } catch (e) {}
+}
+async function checkUpdate() {
+  updWorking = "Checking…"; updError = ""; renderUpdate();
+  try { upd = await updCall("/api/update/check"); } catch (e) { updError = String(e); }
+  updWorking = ""; updSeen = ""; renderUpdate();
+}
+async function startUpdate() {
+  updWorking = "Downloading and verifying…"; updError = ""; renderUpdate();
+  try {
+    const r = await updCall("/api/update/download");
+    if (!r.ok) updError = r.error;
+    else if (r.live.length) window.devpanelConfirmQuit(r.live, true);
+    else { await installUpdate(false); return; }
+  } catch (e) { updError = String(e); }
+  updWorking = ""; renderUpdate();
+}
+async function installUpdate(stop) {
+  updWorking = "Installing…"; renderUpdate();
+  try {
+    const r = await updCall(`/api/update/install?stop=${stop ? 1 : 0}`);
+    if (r.ok) return; // the app is closing and will reopen
+    if (r.live) window.devpanelConfirmQuit(r.live, true);
+    else updError = r.error;
+  } catch (e) { updError = String(e); }
+  updWorking = "";
+  if (!appModal.hidden) renderUpdate(); else if (updError) alert(updError);
+}
+document.getElementById("upd-note").onclick = () => openAppSettings("about");
+loadUpdate();
+setInterval(loadUpdate, 5000);
 function closeQuit() {
   quitModal.hidden = true;
-  if (!popId) document.body.classList.remove("modal-open");
+  if (quitForUpdate) { quitForUpdate = false; post("/api/update/cancel").catch(() => {}); }
+  if (!popId && appModal.hidden) document.body.classList.remove("modal-open");
 }
 document.getElementById("quit-cancel").onclick = closeQuit;
 quitModal.onclick = (e) => { if (e.target.id === "quit" && !quitGo.disabled) closeQuit(); };
 quitGo.onclick = () => {
   quitGo.disabled = true;
   quitGo.textContent = "Stopping…";
+  if (quitForUpdate) { quitForUpdate = false; quitModal.hidden = true; installUpdate(true); return; }
   post("/api/quit").catch(() => {});
 };
 document.addEventListener("keydown", (e) => {
@@ -3227,5 +3314,6 @@ document.getElementById("modal-files").onclick = (e) => {
 })();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 </script>
+<script src="/factory.js"></script>
 </body>
 </html>
