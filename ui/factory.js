@@ -58,6 +58,7 @@ const lineColor = (line) => {
   const i = data ? data.lines.indexOf(line) : -1;
   return LINE_COLORS[(i < 0 ? 0 : i) % LINE_COLORS.length];
 };
+const lineName = (line) => (data && data.names[line]) || line;
 const initials = (s) => {
   const w = String(s).split(/[^A-Za-z0-9À-ÿ]+/).filter(Boolean);
   return ((w[0] || "?")[0] + ((w[1] || "")[0] || (w[0] || "").slice(1, 2))).toUpperCase();
@@ -136,7 +137,7 @@ async function poll() {
     const was = available;
     available = !!s.available;
     if (available) {
-      data = { ...s, lines: s.lines || [], pieces: s.pieces || [], questions: s.questions || [], quota: s.quota || [], machine: s.machine || {} };
+      data = { ...s, lines: s.lines || [], names: s.names || {}, pending: s.pending || [], pieces: s.pieces || [], questions: s.questions || [], quota: s.quota || [], machine: s.machine || {} };
     }
     if (was !== available) applyArea(); else if (area === "factory" && available) update(); else updateBadge();
     if (visible()) refreshDetail();
@@ -204,21 +205,23 @@ function updateBanner() {
 function updateSide() {
   const qs = questions();
   const history = pieces().filter(p => (p.state === "off" || p.state === "done") && (!lineFilter || p.line === lineFilter)).slice(0, 40);
-  if (!changed("side", [data.lines, lineFilter, sel, qs.map(q => lineOf(q.run)), history.map(p => [p.id, p.title, p.state])])) return;
+  if (!changed("side", [data.lines, data.names, data.pending, lineFilter, sel, qs.map(q => lineOf(q.run)), history.map(p => [p.id, p.title, p.state])])) return;
   const lineBtn = (line) => {
     const n = qs.filter(q => !line || lineOf(q.run) === line).length;
     return h("div", { class: "projwrap" }, h("button", {
-      type: "button", class: "proj" + (lineFilter === line ? " active" : ""), title: line || "All lines",
+      type: "button", class: "proj" + (lineFilter === line ? " active" : ""), title: line ? lineName(line) : "All projects",
       onclick: () => { lineFilter = line; update(); },
     },
-      h("span", { class: "fx-mark", mark: line ? lineColor(line) : null }, line ? initials(line) : "All"),
-      h("span", { class: "pbody" }, h("span", { class: "pname" }, line || "All lines")),
+      h("span", { class: "fx-mark", mark: line ? lineColor(line) : null }, line ? initials(lineName(line)) : "All"),
+      h("span", { class: "pbody" }, h("span", { class: "pname" }, line ? lineName(line) : "All projects")),
       n ? h("span", { class: "fx-badge" }, String(n)) : null));
   };
   const top = side.scrollTop;
   replace(side,
-    h("div", { class: "sb-title" }, h("span", null, "Lines")),
+    h("div", { class: "sb-title" }, h("span", null, "Projects")),
     data.lines.length ? [lineBtn(null), data.lines.map(lineBtn)] : h("div", { class: "fx-none" }, "No lines yet"),
+    data.pending.length ? [h("div", { class: "sb-title" }, h("span", null, "Needs setup")),
+      data.pending.map(p => h("div", { class: "fx-pending" }, h("b", null, p.name), h("small", null, p.needs)))] : null,
     h("div", { class: "sb-title" }, h("span", null, "History")),
     history.length ? history.map(p => pieceRow(p)) : h("div", { class: "fx-none" }, "Nothing finished yet"));
   side.scrollTop = top;
@@ -272,7 +275,7 @@ function questionCard(q, withTitle) {
     }, CHOICE_TEXT[c] || c)));
   }
   return h("div", { class: "fx-q" },
-    h("div", { class: "fx-pj" }, h("i", { mark: lineColor(line) }), h("span", null, [line, q.kind].filter(Boolean).join(" · ")),
+    h("div", { class: "fx-pj" }, h("i", { mark: lineColor(line) }), h("span", null, [line && lineName(line), q.kind].filter(Boolean).join(" · ")),
       h("time", { title: q.askedAt }, ago(q.askedAt))),
     withTitle ? h("button", { type: "button", class: "title", onclick: () => select(q.run) }, (piece && piece.title) || q.title) : null,
     q.title && !(piece && piece.title === q.title) ? h("div", { class: "title" }, q.title) : null,
@@ -315,7 +318,7 @@ function pieceView(p, d, mine, open) {
   const cancellable = ["running", "waiting", "paused"].includes(p.status);
   const stepState = (s) => /fail|error|paused/i.test(s) ? "bad" : /run/i.test(s) ? "work" : /wait/i.test(s) ? "you" : /complete|done|success|ok/i.test(s) ? "done" : "";
   return [
-    h("div", { class: "fx-pj" }, h("i", { mark: lineColor(p.line) }), h("span", null, p.line), h("time", { title: p.updatedAt }, ago(p.updatedAt))),
+    h("div", { class: "fx-pj" }, h("i", { mark: lineColor(p.line) }), h("span", null, lineName(p.line)), h("time", { title: p.updatedAt }, ago(p.updatedAt))),
     h("h2", null, p.title),
     h("div", { class: "fx-bar", title: NAMES[at] }, STATIONS.map((s, i) => h("i", { class: i < at ? "ok" : i === at ? p.state : "", title: NAMES[i] }))),
     h("div", { class: "fx-say " + p.state }, `${NAMES[at]} · ${STATE_TEXT[p.state] || p.state}`),
@@ -395,7 +398,7 @@ function confirmDialog(title, text, label, go, keep = "Cancel") {
 }
 function openRequest() {
   if (!data || !data.lines.length) return;
-  const line = h("select", null, data.lines.map(l => h("option", { value: l }, l)));
+  const line = h("select", null, data.lines.map(l => h("option", { value: l }, lineName(l))));
   line.value = lineFilter || data.lines[0];
   const title = h("input", { type: "text", maxlength: "200", autocomplete: "off" });
   const text = h("textarea", { rows: "6" });
@@ -403,7 +406,7 @@ function openRequest() {
   const ok = h("button", { type: "button", class: "primary-btn", disabled: true }, "Start");
   const no = h("button", { type: "button", onclick: closeDialog }, "Cancel");
   title.oninput = text.oninput = () => { ok.disabled = !title.value.trim() || !text.value.trim(); };
-  const el = openDialog("New request", [h("label", null, "Line", line), h("label", null, "Title", title), h("label", null, "What should be done?", text), err], [no, ok]);
+  const el = openDialog("New request", [h("label", null, "Project", line), h("label", null, "Title", title), h("label", null, "What should be done?", text), err], [no, ok]);
   ok.onclick = async () => {
     ok.disabled = no.disabled = true; el.dataset.busy = "1"; ok.textContent = "Starting…"; err.textContent = "";
     const r = await post("/api/factory/start", { line: line.value, title: title.value.trim(), request: text.value.trim() });
@@ -784,7 +787,7 @@ function hit(x, y) {
   const found = (key, pos, title, lines, extra) => ({ key: key + title + lines.join(), at: pos, title, lines, ...extra });
   for (const a of actors.values()) {
     if (a.station === 0 && a.slot > 5) continue;
-    if (near(posOf(a), 0.75)) return found("p", add(posOf(a), 0, 2, 0), a.p.title, [`${a.p.line} · ${STATE_TEXT[a.p.state] || a.p.state}`], { piece: a.p.id });
+    if (near(posOf(a), 0.75)) return found("p", add(posOf(a), 0, 2, 0), a.p.title, [`${lineName(a.p.line)} · ${STATE_TEXT[a.p.state] || a.p.state}`], { piece: a.p.id });
   }
   for (let i = 0; i < data.quota.length; i++) {
     const acct = data.quota[i], c = at(tankU(i), ROW);

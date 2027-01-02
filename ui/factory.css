@@ -128,3 +128,7 @@ html[data-theme="light"] .fx-stage { background: #e9eaee; }
   .fx-switch .fx-short { display: inline; }
   .fx-side .proj { grid-template-columns: 30px; justify-content: center; }
 }
+
+/* Projects that can't have a line yet, and why. */
+.fx-pending { padding: 4px 12px 6px; display: flex; flex-direction: column; gap: 1px; opacity: .65; font-size: 12px; }
+.fx-pending small { font-size: 11px; line-height: 1.35; }

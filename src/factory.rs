@@ -33,6 +33,25 @@ fn lines() -> Vec<String> {
     names
 }
 
+/// Optional `~/.t3/workflows/hangar-lines.json`, kept out of any repository:
+/// `{"<workflow or id>": {"name": "Shown name", "hidden": true, "needs": "why it has no line yet"}}`.
+fn line_info() -> Value {
+    home().and_then(|h| std::fs::read(h.join(".t3/workflows/hangar-lines.json")).ok())
+        .and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or(Value::Null)
+}
+
+/// The lines to offer, their shown names, and the projects still without one.
+fn describe(files: Vec<String>, info: &Value) -> (Vec<String>, Value, Vec<Value>) {
+    let lines: Vec<String> = files.into_iter().filter(|l| info[l.as_str()]["hidden"] != true).collect();
+    let names: serde_json::Map<String, Value> = lines.iter()
+        .filter_map(|l| Some((l.clone(), info[l.as_str()]["name"].as_str()?.into()))).collect();
+    let pending = info.as_object().into_iter().flatten()
+        .filter(|(id, v)| !lines.contains(*id) && v["hidden"] != true && v["needs"].is_string())
+        .map(|(id, v)| json!({ "name": v["name"].as_str().unwrap_or(id), "needs": v["needs"] }))
+        .collect();
+    (lines, names.into(), pending)
+}
+
 /// Runs a command with a time limit; its stdout, or what it complained about.
 fn run(program: &std::path::Path, args: &[&str]) -> Result<String, String> {
     let mut child = Command::new(program).args(args)
@@ -173,10 +192,10 @@ fn forget_state() {
 }
 
 fn read_state() -> Value {
-    let lines = lines();
+    let (lines, names, pending) = describe(lines(), &line_info());
     let available = t3().is_some() && !lines.is_empty();
     let mut state = json!({
-        "available": available, "error": null, "readAt": now(), "lines": &lines,
+        "available": available, "error": null, "readAt": now(), "lines": &lines, "names": names, "pending": pending,
         "pieces": [], "questions": [], "quota": [], "machine": { "memory": null, "cpu": null, "disk": null },
     });
     if !available { return state; }
@@ -342,6 +361,15 @@ mod tests {
         assert_eq!(at(a_run("completed", &["ready"], Some("https://github.com/o/r/pull/1")), false, false), is("ready", "done"));
         assert_eq!(at(a_run("stopped", &["stuck"], None), false, false), is("code", "off"));
         assert!(piece(&a_run("completed", &[], Some("javascript:x")), false, false)["pr"].is_null());
+    }
+
+    #[test]
+    fn names_hides_and_explains_lines() {
+        let info = json!({ "a": { "name": "Alpha" }, "test": { "hidden": true }, "b": { "name": "Beta", "needs": "CI" } });
+        let (lines, names, pending) = describe(vec!["a".into(), "test".into(), "c".into()], &info);
+        assert_eq!(lines, ["a", "c"]);
+        assert_eq!(names, json!({ "a": "Alpha" }));
+        assert_eq!(pending, [json!({ "name": "Beta", "needs": "CI" })]);
     }
 
     #[test]
